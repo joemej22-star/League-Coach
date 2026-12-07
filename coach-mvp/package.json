@@ -1,0 +1,17 @@
+{
+  "name": "league-coach-mvp",
+  "version": "0.8.0",
+  "description": "League of Legends player-stat tracker with Groq-powered post-game AI review",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>League Coach MVP</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand"><span class="dot"></span> LEAGUE COACH <span class="muted">/ MVP</span></div>
+    <div class="window-actions">
+      <button id="minimize" class="window-button" title="Minimize" aria-label="Minimize">−</button>
+      <button id="hide" class="window-button" title="Hide" aria-label="Hide">×</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="connection-row">
+      <div>
+        <div class="eyebrow">LEAGUE CONNECTION</div>
+        <div id="connection" class="connection offline" aria-live="polite">WAITING FOR LEAGUE</div>
+        <div id="updated-at" class="updated-at">No live data</div>
+      </div>
+      <div id="game-clock" class="clock">--:--</div>
+    </section>
+
+    <section id="live-card" class="player-card" hidden>
+      <div class="player-top">
+        <div>
+          <div id="champion" class="champion">--</div>
+          <div id="summoner" class="summoner">--</div>
+        </div>
+        <div id="position" class="position">--</div>
+      </div>
+      <div class="stats-grid">
+        <div><span class="stat-label">LEVEL</span><strong id="level">--</strong></div>
+        <div><span class="stat-label">GOLD</span><strong id="gold">--</strong></div>
+        <div><span class="stat-label">K / D / A</span><strong id="kda">--</strong></div>
+        <div><span class="stat-label">CS / MIN</span><strong id="cs">--</strong></div>
+      </div>
+      <div class="health-wrap">
+        <div class="health-label"><span>HEALTH</span><span id="health-text">--</span></div>
+        <div class="health-track"><div id="health-fill" class="health-fill"></div></div>
+      </div>
+      <div class="items-wrap">
+        <div class="stat-label">YOUR ITEMS</div>
+        <div id="items" class="items">No items detected</div>
+      </div>
+    </section>
+
+    <section id="empty-state" class="empty-state">Start a League match to begin recording your own stats.</section>
+
+    <section class="review-section">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">POST-GAME REVIEW</div>
+          <div id="analyze-status" class="section-subtitle">NO COMPLETED MATCH</div>
+        </div>
+        <div id="api-status" class="ai-status">GROQ KEY MISSING</div>
+      </div>
+
+      <div id="no-review" class="empty-review">Your completed matches will appear here after you finish playing.</div>
+      <label class="field-label" for="match-history">Saved matches</label>
+      <select id="match-history" disabled>
+        <option value="">No saved matches</option>
+      </select>
+      <div id="match-card" class="match-card" hidden>
+        <div id="review-champion" class="review-champion">--</div>
+        <div id="review-meta" class="review-meta">--</div>
+        <div class="review-stats">
+          <div><span class="stat-label">FINAL K / D / A</span><strong id="review-kda">--</strong></div>
+          <div><span class="stat-label">FINAL CS</span><strong id="review-cs">--</strong></div>
+          <div><span class="stat-label">FINAL GOLD</span><strong id="review-gold">--</strong></div>
+        </div>
+        <div id="review-stat-note" class="review-stat-note">--</div>
+      </div>
+
+      <label class="field-label" for="review-notes">Your notes (optional)</label>
+      <textarea id="review-notes" rows="2" maxlength="900" placeholder="What felt difficult? What do you want to improve?" disabled></textarea>
+      <div id="notes-count" class="counter">0/900</div>
+      <button id="analyze-button" type="button" disabled>ANALYZE SELECTED MATCH</button>
+      <pre id="review-output" class="review-output" hidden></pre>
+      <button id="delete-history" type="button" class="text-button" disabled>DELETE SAVED MATCH DATA</button>
+    </section>
+
+    <div id="notice" class="notice" aria-live="polite">Live mode displays your stats only. AI review unlocks after the match.</div>
+
+    <details class="settings">
+      <summary>Groq API key settings</summary>
+      <div class="settings-content">
+        <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Groq API key (gsk_...)">
+        <div class="settings-actions">
+          <button id="save-key" type="button">SAVE KEY</button>
+          <button id="remove-key" type="button" class="secondary">REMOVE</button>
+        </div>
+        <div id="key-message" class="hint">Stored encrypted on this PC. Groq free-plan usage has limits.</div>
+      </div>
+    </details>
+
+    <footer>Alt + Shift + C · Show / hide</footer>
+    <div class="legal">League Coach is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</div>
+  </main>
+  <script src="./renderer.js"></script>
+</body>
+</html>

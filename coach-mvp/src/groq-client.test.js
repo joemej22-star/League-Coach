@@ -1,0 +1,153 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  GROQ_API_URL,
+  GROQ_MODEL,
+  buildGroqRequestBody,
+  extractGroqResponseText,
+  getGroqErrorMessage,
+  isValidGroqApiKey,
+  requestGroqReview
+} = require('./groq-client');
+
+const API_KEY = `gsk_${'a'.repeat(48)}`;
+const SUMMARY = {
+  champion: 'Ahri',
+  duration: '32:10',
+  sampleCount: 65,
+  csGained: 180,
+  deathsAdded: 4,
+  last: { kda: '6/4/8', cs: 220, gold: 14500 },
+  endReason: 'game_end_event'
+};
+
+function fakeResponse({ status = 200, body = {}, retryAfter = null } = {}) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => name.toLowerCase() === 'retry-after' ? retryAfter : null },
+    json: async () => body
+  };
+}
+
+test('accepts Groq key format and rejects OpenAI or malformed keys', () => {
+  assert.equal(isValidGroqApiKey(API_KEY), true);
+  assert.equal(isValidGroqApiKey('sk-proj-openai-key-that-is-long-enough'), false);
+  assert.equal(isValidGroqApiKey('gsk_short'), false);
+  assert.equal(isValidGroqApiKey(''), false);
+});
+
+test('builds a minimal Groq Chat Completions request', () => {
+  const payload = buildGroqRequestBody(SUMMARY, 'I struggled with farming.');
+  assert.equal(payload.model, GROQ_MODEL);
+  assert.equal(payload.messages[0].role, 'system');
+  assert.equal(payload.messages[1].role, 'user');
+  assert.match(payload.messages[1].content, /Ahri/);
+  assert.match(payload.messages[1].content, /I struggled with farming/);
+  assert.equal(payload.stream, false);
+  assert.equal(payload.max_completion_tokens, 2000);
+  assert.equal(payload.reasoning_effort, 'low');
+  assert.equal(Object.hasOwn(payload, 'tools'), false);
+});
+
+test('extracts ordinary and segmented chat message content', () => {
+  assert.equal(extractGroqResponseText({
+    choices: [{ message: { content: '  Good review.  ' } }]
+  }), 'Good review.');
+  assert.equal(extractGroqResponseText({
+    choices: [{ message: { content: [{ type: 'text', text: 'Numbers: fine' }, { type: 'text', text: 'Limits: sparse' }] } }]
+  }), 'Numbers: fine\nLimits: sparse');
+  assert.equal(extractGroqResponseText({ choices: [{ message: { content: null } }] }), '');
+});
+
+test('maps key, rate-limit and server errors to useful messages', () => {
+  assert.match(getGroqErrorMessage(401, {}), /Groq rejected the API key/);
+  assert.match(getGroqErrorMessage(429, {}, '30'), /30 seconds/);
+  assert.match(getGroqErrorMessage(429, {}), /rate limit/);
+  assert.match(getGroqErrorMessage(503, {}), /temporarily unavailable/);
+  assert.match(getGroqErrorMessage(400, { error: { message: 'bad model' } }), /bad model/);
+});
+
+test('sends authenticated request to Groq and returns the review', async () => {
+  let requestedUrl;
+  let requestedOptions;
+  const review = 'Numbers\nCS was steady.\n\nLimits\nOnly sparse snapshots are available.\n\nNext practice focus\nReview early farming.';
+
+  const result = await requestGroqReview(API_KEY, SUMMARY, 'I missed some waves.', {
+    fetchImpl: async (url, options) => {
+      requestedUrl = url;
+      requestedOptions = options;
+      return fakeResponse({ body: { choices: [{ message: { content: review } }] } });
+    }
+  });
+
+  assert.equal(requestedUrl, GROQ_API_URL);
+  assert.equal(requestedOptions.method, 'POST');
+  assert.equal(requestedOptions.headers.Authorization, `Bearer ${API_KEY}`);
+  assert.equal(JSON.parse(requestedOptions.body).model, GROQ_MODEL);
+  assert.equal(result, review);
+});
+
+test('returns a helpful error for Groq rate limits', async () => {
+  await assert.rejects(
+    requestGroqReview(API_KEY, SUMMARY, '', {
+      fetchImpl: async () => fakeResponse({ status: 429, body: {}, retryAfter: '15' })
+    }),
+    /rate limit reached.*15 seconds/i
+  );
+});
+
+test('rejects invalid keys before making a network request', async () => {
+  let called = false;
+  await assert.rejects(
+    requestGroqReview('sk-openai-key-is-not-a-groq-key', SUMMARY, '', {
+      fetchImpl: async () => { called = true; return fakeResponse(); }
+    }),
+    /Groq API key/ 
+  );
+  assert.equal(called, false);
+});
+
+test('converts network failures into a readable error', async () => {
+  await assert.rejects(
+    requestGroqReview(API_KEY, SUMMARY, '', {
+      fetchImpl: async () => { throw new TypeError('fetch failed'); }
+    }),
+    /Could not reach Groq/
+  );
+});
+
+test('rejects empty successful responses', async () => {
+  await assert.rejects(
+    requestGroqReview(API_KEY, SUMMARY, '', {
+      fetchImpl: async () => fakeResponse({ body: { choices: [{ message: { content: '' } }] } })
+    }),
+    /empty review/
+  );
+});
+
+test('times out a stalled Groq request', async () => {
+  await assert.rejects(
+    requestGroqReview(API_KEY, SUMMARY, '', {
+      timeoutMs: 5,
+      fetchImpl: async (_url, options) => new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          reject(error);
+        }, { once: true });
+      })
+    }),
+    /Groq review timed out/
+  );
+});
+
+test('previous matches are included in the prompt only when supplied', () => {
+  const without = buildGroqRequestBody({ champion: 'Ahri' }, 'n');
+  assert.doesNotMatch(without.messages[1].content, /PREVIOUS MATCHES/);
+  const withPrev = buildGroqRequestBody({ champion: 'Ahri' }, 'n', [{ champion: 'Lux', csAt10: 70 }]);
+  assert.match(withPrev.messages[1].content, /PREVIOUS MATCHES \(newest first\)/);
+  assert.match(withPrev.messages[1].content, /"csAt10":70/);
+});
