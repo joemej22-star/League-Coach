@@ -151,3 +151,24 @@ test('previous matches are included in the prompt only when supplied', () => {
   assert.match(withPrev.messages[1].content, /PREVIOUS MATCHES \(newest first\)/);
   assert.match(withPrev.messages[1].content, /"csAt10":70/);
 });
+
+test('review style changes only the tone line and unknown styles fall back to balanced', () => {
+  const { REVIEW_STYLES, normalizeReviewStyle } = require('./groq-client');
+  const system = (style) => buildGroqRequestBody({ champion: 'Ahri' }, '', [], style).messages[0].content;
+  assert.equal(system('balanced'), system(undefined));
+  assert.equal(system('nonsense'), system('balanced'));
+  assert.ok(system('blunt').includes(REVIEW_STYLES.blunt));
+  assert.ok(system('supportive').includes(REVIEW_STYLES.supportive));
+  assert.ok(system('blunt').startsWith(system('balanced')));
+  assert.equal(normalizeReviewStyle('__proto__'), 'balanced');
+  assert.equal(normalizeReviewStyle('toString'), 'balanced');
+});
+
+test('review model can be switched between the supported Groq models only', () => {
+  const { GROQ_MODELS, normalizeModel } = require('./groq-client');
+  assert.deepEqual(GROQ_MODELS, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
+  assert.equal(buildGroqRequestBody({}, '', [], 'balanced', 'openai/gpt-oss-120b').model, 'openai/gpt-oss-120b');
+  assert.equal(buildGroqRequestBody({}, '', [], 'balanced', 'gpt-4').model, GROQ_MODEL);
+  assert.equal(buildGroqRequestBody({}).model, GROQ_MODEL);
+  assert.equal(normalizeModel(undefined), GROQ_MODEL);
+});

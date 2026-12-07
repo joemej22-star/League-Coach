@@ -72,3 +72,10 @@ footer { color: #626a77; font-size: 8px; text-align: center; padding: 1px 0 0; }
 select { width: 100%; background: #101218; border: 1px solid #343a46; border-radius: 6px; color: #f0f1f4; padding: 9px; outline: none; }
 select:focus { border-color: #858d9b; }
 select:disabled { opacity: .5; }
+.nudges { margin-top: 12px; padding: 8px 9px; border-left: 2px solid #d8b578; background: #222731; border-radius: 4px; color: #d8b578; font-size: 10px; line-height: 1.5; }
+.live-focus { margin-top: 10px; color: #8bd5a8; font-size: 10px; font-weight: 700; letter-spacing: .3px; line-height: 1.4; }
+.focus-label { margin-top: 0; }
+.progress-table { width: 100%; border-collapse: collapse; font-size: 10px; font-variant-numeric: tabular-nums; }
+.progress-table th { text-align: right; color: #7f8795; font-size: 8px; letter-spacing: .6px; padding: 0 0 5px; }
+.progress-table th:first-child, .progress-table td:first-child { text-align: left; }
+.progress-table td { text-align: right; padding: 3px 0; color: #cbd0d9; border-top: 1px solid #262b34; }

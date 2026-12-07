@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  cleanFocus,
   createMatch,
   finishMatch,
   getGameEndResult,
@@ -194,4 +195,31 @@ test('summary reports vision score and per-minute rate; old samples give null', 
   delete old.samples[0].visionScore;
   assert.equal(summarizeMatch(old).visionScore, null);
   assert.equal(summarizeMatch(old).visionPerMinute, null);
+});
+
+test('summary reports peak unspent gold and how many snapshots held 1500+', () => {
+  const match = createMatch(state(), 1000);
+  for (const [seconds, gold] of [[30, 500], [60, 1700], [90, 2300], [120, 300]]) {
+    recordSample(match, state({ gameTimeSeconds: seconds, gameTime: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, gold }), true);
+  }
+  const summary = summarizeMatch(match);
+  assert.equal(summary.peakUnspentGold, 2300);
+  assert.equal(summary.peakUnspentGoldTime, '1:30');
+  assert.equal(summary.highGoldSnapshots, 2);
+});
+
+test('cleanFocus trims, collapses whitespace and caps length', () => {
+  assert.equal(cleanFocus('  spend   gold\nearlier '), 'spend gold earlier');
+  assert.equal(cleanFocus(null), '');
+  assert.equal(cleanFocus('x'.repeat(500)).length, 120);
+});
+
+test('match stores the focus it started with and the summary exposes it', () => {
+  const match = createMatch(state(), 1000, '  ward more ');
+  assert.equal(match.focus, 'ward more');
+  recordSample(match, state(), true);
+  assert.equal(summarizeMatch(match).focus, 'ward more');
+  const none = createMatch(state(), 1000);
+  recordSample(none, state(), true);
+  assert.equal(summarizeMatch(none).focus, '');
 });

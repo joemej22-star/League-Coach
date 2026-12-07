@@ -1,0 +1,45 @@
+'use strict';
+
+// Builds the Progress table from saved match summaries. Pure and display-only.
+function deathsFromKda(kda) {
+  const parts = String(kda || '').split('/');
+  const deaths = Number(parts[1]);
+  return Number.isFinite(deaths) ? deaths : null;
+}
+
+function average(values, digits = 1) {
+  const numbers = values.filter((value) => typeof value === 'number' && Number.isFinite(value));
+  if (numbers.length === 0) return null;
+  return Number((numbers.reduce((sum, value) => sum + value, 0) / numbers.length).toFixed(digits));
+}
+
+function summarizeProgress(history) {
+  const matches = Array.isArray(history) ? history : [];
+  const rows = matches.map((match) => ({
+    champion: String(match.champion || '?'),
+    result: match.result || null,
+    cs10: match.csAt10 ?? null,
+    cs15: match.csAt15 ?? null,
+    deaths: deathsFromKda(match.last?.kda),
+    vision: match.visionPerMinute ?? null,
+    partial: match.endReason === 'connection_lost_unconfirmed'
+  }));
+
+  // Partial captures are shown but left out of the averages.
+  const complete = rows.filter((row) => !row.partial);
+  const wins = complete.filter((row) => row.result === 'Win').length;
+  const known = complete.filter((row) => row.result).length;
+
+  return {
+    rows,
+    averages: {
+      cs10: average(complete.map((row) => row.cs10)),
+      cs15: average(complete.map((row) => row.cs15)),
+      deaths: average(complete.map((row) => row.deaths)),
+      vision: average(complete.map((row) => row.vision), 2),
+      record: known ? `${wins}W ${known - wins}L` : null
+    }
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { summarizeProgress };

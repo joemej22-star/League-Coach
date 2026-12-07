@@ -1,14 +1,17 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, safeStorage, globalShortcut } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, globalShortcut } = require('electron');
 const https = require('node:https');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { isValidGroqApiKey, requestGroqReview } = require('./groq-client');
+const { isValidGroqApiKey, normalizeModel, normalizeReviewStyle, requestGroqReview } = require('./groq-client');
 const { normalizeGameData } = require('./game-data');
+const { getNudges } = require('./nudges');
+const { toCsv } = require('./export-csv');
 const {
   MAX_SAVED_MATCHES,
+  cleanFocus,
   createMatch,
   finishMatch,
   getGameEndResult,
@@ -33,7 +36,7 @@ const ANALYSIS_COOLDOWN_MS = 5000;
 let mainWindow;
 let keyFile;
 let matchFile;
-let matchStore = { history: [], active: null };
+let matchStore = { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel() };
 let lastGameSuccessAt = 0;
 let lastGameState = null;
 let endedMatchGameTime = null;
@@ -111,9 +114,14 @@ async function loadMatchStore() {
       active.lastSeenAt = Date.now();
       active.recoveredAfterRestart = true;
     }
-    matchStore = { history, active };
-  } catch {
-    matchStore = { history: [], active: null };
+    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel) };
+  } catch (error) {
+    // A missing file is normal on first launch. Anything else (e.g. a damaged
+    // file) is kept as .corrupt so the next save cannot silently destroy it.
+    if (error?.code !== 'ENOENT') {
+      await fs.rename(matchFile, `${matchFile}.corrupt`).catch(() => {});
+    }
+    matchStore = { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel() };
   }
 }
 
@@ -151,7 +159,7 @@ async function updateMatchRecorder(raw, state, previousState) {
   }
 
   if (!matchStore.active) {
-    matchStore.active = createMatch(state, now);
+    matchStore.active = createMatch(state, now, matchStore.focus);
   }
 
   const active = matchStore.active;
@@ -188,6 +196,8 @@ async function pollGame() {
     return {
       connected: !ended,
       state: ended ? null : state,
+      nudges: ended ? [] : getNudges(state, matchStore.active?.samples),
+      focus: ended ? '' : matchStore.focus,
       review: getLatestReview(),
       pendingReview: false,
       message: ended ? 'MATCH ENDED · REVIEW READY' : 'LIVE PLAYER STATS'
@@ -291,7 +301,9 @@ async function analyzeLastMatch(matchId, notes) {
   lastAnalysisAt = now;
   try {
     const review = await requestGroqReview(apiKey, summary, cleanedNotes, {
-      previous: previousMatchLines(matchStore.history, match.id)
+      previous: previousMatchLines(matchStore.history, match.id),
+      style: matchStore.reviewStyle,
+      model: matchStore.reviewModel
     });
     match.notes = cleanedNotes;
     match.review = review;
@@ -337,7 +349,20 @@ function ipcResult(task) {
     .catch((error) => ({ ok: false, error: error.message || 'Unexpected app error.' }));
 }
 
+// Two copies would fight over the match file and the global shortcut.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
 app.whenReady().then(async () => {
+  if (!app.hasSingleInstanceLock()) return;
   keyFile = path.join(app.getPath('userData'), 'groq-key.enc');
   matchFile = path.join(app.getPath('userData'), 'match-history.json');
   await loadMatchStore();
@@ -356,6 +381,42 @@ app.whenReady().then(async () => {
 ipcMain.handle('game:get-state', () => ipcResult(pollGame));
 ipcMain.handle('match:get-history', () => ipcResult(async () => ({ history: getMatchHistory() })));
 ipcMain.handle('match:save-notes', (_event, payload) => ipcResult(async () => saveMatchNotes(payload?.matchId, payload?.notes)));
+ipcMain.handle('match:export', () => ipcResult(async () => {
+  if (matchStore.history.length === 0) throw new Error('There are no saved matches to export.');
+  const choice = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export saved matches',
+    defaultPath: path.join(app.getPath('documents'), 'league-coach-matches.csv'),
+    filters: [{ name: 'CSV', extensions: ['csv'] }]
+  });
+  if (choice.canceled || !choice.filePath) return { exported: false };
+  await fs.writeFile(choice.filePath, `\uFEFF${toCsv(getMatchHistory())}`, 'utf8');
+  return { exported: true, count: matchStore.history.length };
+}));
+ipcMain.handle('model:get', () => ipcResult(async () => ({ model: matchStore.reviewModel })));
+ipcMain.handle('model:save', (_event, model) => ipcResult(async () => {
+  matchStore.reviewModel = normalizeModel(model);
+  await saveMatchStore();
+  return { model: matchStore.reviewModel };
+}));
+ipcMain.handle('style:get', () => ipcResult(async () => ({ style: matchStore.reviewStyle })));
+ipcMain.handle('style:save', (_event, style) => ipcResult(async () => {
+  matchStore.reviewStyle = normalizeReviewStyle(style);
+  await saveMatchStore();
+  return { style: matchStore.reviewStyle };
+}));
+ipcMain.handle('focus:get', () => ipcResult(async () => ({ focus: matchStore.focus })));
+ipcMain.handle('focus:save', (_event, focus) => ipcResult(async () => {
+  matchStore.focus = cleanFocus(focus);
+  await saveMatchStore();
+  return { focus: matchStore.focus };
+}));
+ipcMain.handle('match:delete-one', (_event, matchId) => ipcResult(async () => {
+  const before = matchStore.history.length;
+  matchStore.history = matchStore.history.filter((entry) => entry.id !== String(matchId || ''));
+  if (matchStore.history.length === before) throw new Error('That saved match could not be found.');
+  await saveMatchStore();
+  return {};
+}));
 ipcMain.handle('match:delete', () => ipcResult(async () => {
   matchStore.history = [];
   await saveMatchStore();

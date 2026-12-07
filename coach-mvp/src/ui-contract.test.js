@@ -42,3 +42,13 @@ test('UI and main process are configured for Groq rather than OpenAI', () => {
   assert.doesNotMatch(html, /OpenAI API key/i);
   assert.doesNotMatch(renderer, /OpenAI API key/i);
 });
+
+test('main process allows only one app instance', () => {
+  assert.match(main, /requestSingleInstanceLock\(\)/);
+  assert.match(main, /second-instance/);
+});
+
+test('an unreadable match file is set aside instead of overwritten', () => {
+  assert.match(main, /\.corrupt/);
+  assert.match(main, /ENOENT/);
+});

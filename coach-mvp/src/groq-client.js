@@ -2,6 +2,11 @@
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODEL = 'openai/gpt-oss-20b';
+const GROQ_MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+
+function normalizeModel(value) {
+  return GROQ_MODELS.includes(value) ? value : GROQ_MODEL;
+}
 const GROQ_REQUEST_TIMEOUT_MS = 30000;
 const MAX_REVIEW_WORDS = 180;
 
@@ -15,21 +20,34 @@ const REVIEW_INSTRUCTIONS = [
   'Give retrospective observations that help the player learn for a future match, not actions for the completed match.',
   `Keep the entire review under ${MAX_REVIEW_WORDS} words. Use exactly these headings: Numbers, Limits, Next practice focus.`,
   'If the match result is present, mention it once; do not guess why it was won or lost.',
-  'Use the benchmark fields (csAt10, csAt15, deathTimes, visionScore, visionPerMinute) when present. Deaths are only known to fall inside a 30-second window.',
+  'Use the benchmark fields (csAt10, csAt15, deathTimes, visionScore, visionPerMinute, peakUnspentGold, highGoldSnapshots) when present. Gold values are unspent gold at a snapshot; high gold can be a deliberate back timing, so do not call it a mistake. Deaths are only known to fall inside a 30-second window.',
+  'If the summary has a non-empty focus, it is what the player chose to work on in this match. Say whether the recorded numbers show progress, no progress, or not enough evidence on it, without claiming causes.',
   'PREVIOUS MATCHES, if supplied, are context only. Mention a pattern only if it clearly shows in the numbers across games; never invent one.',
   'Be specific, direct, and constructive. Avoid generic praise or insults.'
 ].join(' ');
+
+// Tone only. The factual rules in REVIEW_INSTRUCTIONS apply to every style.
+const REVIEW_STYLES = {
+  balanced: '',
+  blunt: 'Tone: blunt and brief. State problems plainly in short sentences. No softening, no sarcasm, no insults.',
+  supportive: 'Tone: calm and encouraging. Mention what the numbers show went well only when there is evidence, then one improvement. Never praise without evidence.'
+};
+const DEFAULT_REVIEW_STYLE = 'balanced';
+
+function normalizeReviewStyle(value) {
+  return Object.prototype.hasOwnProperty.call(REVIEW_STYLES, value) ? value : DEFAULT_REVIEW_STYLE;
+}
 
 function isValidGroqApiKey(value) {
   const key = String(value || '').trim();
   return key.startsWith('gsk_') && key.length >= 24;
 }
 
-function buildGroqRequestBody(summary, notes = '', previous = []) {
+function buildGroqRequestBody(summary, notes = '', previous = [], style = DEFAULT_REVIEW_STYLE, model = GROQ_MODEL) {
   return {
-    model: GROQ_MODEL,
+    model: normalizeModel(model),
     messages: [
-      { role: 'system', content: REVIEW_INSTRUCTIONS },
+      { role: 'system', content: [REVIEW_INSTRUCTIONS, REVIEW_STYLES[normalizeReviewStyle(style)]].filter(Boolean).join(' ') },
       {
         role: 'user',
         content: [
@@ -101,7 +119,7 @@ async function requestGroqReview(apiKey, summary, notes = '', options = {}) {
           Authorization: `Bearer ${String(apiKey).trim()}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(buildGroqRequestBody(summary, notes, options.previous))
+        body: JSON.stringify(buildGroqRequestBody(summary, notes, options.previous, options.style, options.model))
       });
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
@@ -131,10 +149,14 @@ async function requestGroqReview(apiKey, summary, notes = '', options = {}) {
 module.exports = {
   GROQ_API_URL,
   GROQ_MODEL,
+  GROQ_MODELS,
   GROQ_REQUEST_TIMEOUT_MS,
+  REVIEW_STYLES,
   buildGroqRequestBody,
   extractGroqResponseText,
   getGroqErrorMessage,
   isValidGroqApiKey,
+  normalizeModel,
+  normalizeReviewStyle,
   requestGroqReview
 };

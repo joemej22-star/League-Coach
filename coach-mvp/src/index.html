@@ -44,6 +44,8 @@
         <div class="health-label"><span>HEALTH</span><span id="health-text">--</span></div>
         <div class="health-track"><div id="health-fill" class="health-fill"></div></div>
       </div>
+      <div id="nudges" class="nudges" hidden></div>
+      <div id="live-focus" class="live-focus" hidden></div>
       <div class="items-wrap">
         <div class="stat-label">YOUR ITEMS</div>
         <div id="items" class="items">No items detected</div>
@@ -53,6 +55,9 @@
     <section id="empty-state" class="empty-state">Start a League match to begin recording your own stats.</section>
 
     <section class="review-section">
+      <label class="field-label focus-label" for="focus-input">Next-game focus (one thing to work on)</label>
+      <input id="focus-input" type="text" maxlength="120" placeholder="e.g. Spend gold when I hold 1,500+">
+
       <div class="section-heading">
         <div>
           <div class="eyebrow">POST-GAME REVIEW</div>
@@ -80,10 +85,37 @@
       <label class="field-label" for="review-notes">Your notes (optional)</label>
       <textarea id="review-notes" rows="2" maxlength="900" placeholder="What felt difficult? What do you want to improve?" disabled></textarea>
       <div id="notes-count" class="counter">0/900</div>
+      <label class="field-label" for="review-model">Review model</label>
+      <select id="review-model">
+        <option value="openai/gpt-oss-20b">gpt-oss-20b (faster)</option>
+        <option value="openai/gpt-oss-120b">gpt-oss-120b (stronger)</option>
+      </select>
+      <label class="field-label" for="review-style">Review style</label>
+      <select id="review-style">
+        <option value="balanced">Balanced</option>
+        <option value="blunt">Blunt</option>
+        <option value="supportive">Supportive</option>
+      </select>
       <button id="analyze-button" type="button" disabled>ANALYZE SELECTED MATCH</button>
       <pre id="review-output" class="review-output" hidden></pre>
+      <button id="use-focus" type="button" class="text-button" hidden>USE AS NEXT FOCUS</button>
+      <button id="copy-review" type="button" class="text-button" hidden>COPY REVIEW</button>
+      <button id="delete-match" type="button" class="text-button" disabled>DELETE THIS MATCH</button>
+      <button id="export-matches" type="button" class="text-button" disabled>EXPORT MATCHES (CSV)</button>
       <button id="delete-history" type="button" class="text-button" disabled>DELETE SAVED MATCH DATA</button>
     </section>
+
+    <details class="settings progress">
+      <summary>Progress (saved matches)</summary>
+      <div class="settings-content">
+        <div id="progress-empty" class="hint">Play and save a match to see your progress.</div>
+        <table id="progress-table" class="progress-table" hidden>
+          <thead><tr><th>Match</th><th>CS@10</th><th>CS@15</th><th>Deaths</th><th>Vis/min</th></tr></thead>
+          <tbody id="progress-body"></tbody>
+        </table>
+        <div id="progress-note" class="hint" hidden></div>
+      </div>
+    </details>
 
     <div id="notice" class="notice" aria-live="polite">Live mode displays your stats only. AI review unlocks after the match.</div>
 
@@ -102,6 +134,8 @@
     <footer>Alt + Shift + C · Show / hide</footer>
     <div class="legal">League Coach is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</div>
   </main>
+  <script src="./focus-text.js"></script>
+  <script src="./progress.js"></script>
   <script src="./renderer.js"></script>
 </body>
 </html>

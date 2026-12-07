@@ -22,6 +22,8 @@ function updateControls() {
   const canAnalyze = Boolean(selectedMatch && hasApiKey && !busy && !latestState && !matchPending);
   $('review-notes').disabled = !selectedMatch || busy;
   $('analyze-button').disabled = !canAnalyze;
+  $('export-matches').disabled = busy || matchHistory.length === 0;
+  $('delete-match').disabled = busy || !selectedMatch;
   $('delete-history').disabled = busy || matchHistory.length === 0;
   $('match-history').disabled = matchHistory.length === 0;
   $('analyze-status').textContent = busy
@@ -33,6 +35,8 @@ function updateControls() {
         : selectedMatch
           ? (selectedMatch.endReason === 'connection_lost_unconfirmed' ? 'SAVED · CAPTURE MAY BE INCOMPLETE' : 'REVIEW AVAILABLE')
           : 'NO COMPLETED MATCH';
+  $('copy-review').hidden = $('review-output').hidden;
+  $('use-focus').hidden = $('review-output').hidden || !extractFocus($('review-output').textContent);
   $('api-status').textContent = hasApiKey ? 'GROQ READY' : 'GROQ KEY MISSING';
   $('api-status').classList.toggle('ready', hasApiKey);
 }
@@ -72,6 +76,24 @@ function renderState(state) {
   updateControls();
 }
 
+function renderNudges(nudges) {
+  const container = $('nudges');
+  container.replaceChildren();
+  const list = Array.isArray(nudges) ? nudges : [];
+  for (const text of list) {
+    const line = document.createElement('div');
+    line.textContent = text;
+    container.appendChild(line);
+  }
+  container.hidden = list.length === 0;
+}
+
+function renderLiveFocus(focus) {
+  const element = $('live-focus');
+  element.textContent = focus ? `YOUR FOCUS: ${focus}` : '';
+  element.hidden = !focus;
+}
+
 function clearLiveState(message = 'Waiting for League…') {
   latestState = null;
   $('live-card').hidden = true;
@@ -87,7 +109,8 @@ function getMatchLabel(match) {
   const dateText = Number.isNaN(date.getTime()) ? 'Saved match' : date.toLocaleString();
   const captureNote = match.endReason === 'connection_lost_unconfirmed' ? ' · partial' : '';
   const result = match.result ? ` · ${match.result}` : '';
-  return `${dateText} · ${match.champion}${result} · ${match.duration}${captureNote}`;
+  const reviewed = match.review ? ' · reviewed' : '';
+  return `${dateText} · ${match.champion}${result} · ${match.duration}${captureNote}${reviewed}`;
 }
 
 function renderHistory(history, preferredId = selectedMatchId) {
@@ -119,6 +142,28 @@ function renderHistory(history, preferredId = selectedMatchId) {
     selectedMatch = null;
   }
   renderMatch(selectedMatch);
+  renderProgress(matchHistory);
+}
+
+function renderProgress(history) {
+  const { rows, averages } = summarizeProgress(history);
+  const dash = (value) => (value === null || value === undefined ? '–' : String(value));
+  const body = $('progress-body');
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const label = `${row.champion}${row.result ? ` ${row.result[0]}` : ''}${row.partial ? ' (partial)' : ''}`;
+    for (const text of [label, dash(row.cs10), dash(row.cs15), dash(row.deaths), dash(row.vision)]) {
+      const td = document.createElement('td');
+      td.textContent = text;
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+  $('progress-table').hidden = rows.length === 0;
+  $('progress-empty').hidden = rows.length > 0;
+  $('progress-note').hidden = rows.length === 0;
+  $('progress-note').textContent = `Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}. Compare trends, not single games.`;
 }
 
 function renderMatch(match) {
@@ -144,6 +189,7 @@ function renderMatch(match) {
     const benchmarks = [
       selectedMatch.csAt10 != null ? `CS@10 ${selectedMatch.csAt10}` : null,
       selectedMatch.csAt15 != null ? `CS@15 ${selectedMatch.csAt15}` : null,
+      selectedMatch.peakUnspentGold >= 1500 ? `Peak gold held ${selectedMatch.peakUnspentGold.toLocaleString()} at ${selectedMatch.peakUnspentGoldTime}` : null,
       selectedMatch.visionScore != null ? `Vision ${selectedMatch.visionScore}` : null,
       selectedMatch.deathTimes?.length ? `Deaths seen at ${selectedMatch.deathTimes.join(', ')}` : null
     ].filter(Boolean).join(' · ');
@@ -159,6 +205,8 @@ function renderMatch(match) {
 function showReview(review) {
   $('review-output').hidden = false;
   $('review-output').textContent = review;
+  $('copy-review').hidden = false;
+  $('use-focus').hidden = !extractFocus(review);
 }
 
 function showNotice(message, isError = false) {
@@ -193,6 +241,8 @@ async function pollGame() {
     if (result.connected && result.state) {
       matchPending = false;
       renderState(result.state);
+      renderNudges(result.nudges);
+      renderLiveFocus(result.focus);
       showNotice('Live mode displays your own stats only. AI review is locked until the match ends.');
     } else {
       matchPending = Boolean(result.pendingReview);
@@ -267,7 +317,65 @@ $('review-notes').addEventListener('blur', () => {
   });
 });
 
+$('focus-input').addEventListener('change', async () => {
+  const result = await window.coach.saveFocus($('focus-input').value);
+  if (!result.ok) showNotice(result.error || 'Could not save your focus.', true);
+  else $('focus-input').value = result.focus;
+});
+
+$('review-model').addEventListener('change', async () => {
+  const result = await window.coach.saveReviewModel($('review-model').value);
+  if (!result.ok) showNotice(result.error || 'Could not save the review model.', true);
+  else $('review-model').value = result.model;
+});
+
+$('review-style').addEventListener('change', async () => {
+  const result = await window.coach.saveReviewStyle($('review-style').value);
+  if (!result.ok) showNotice(result.error || 'Could not save the review style.', true);
+  else $('review-style').value = result.style;
+});
+
 $('analyze-button').addEventListener('click', analyzeMatch);
+
+$('use-focus').addEventListener('click', async () => {
+  const focus = extractFocus($('review-output').textContent);
+  if (!focus) return;
+  const result = await window.coach.saveFocus(focus);
+  if (!result.ok) {
+    showNotice(result.error || 'Could not save your focus.', true);
+    return;
+  }
+  $('focus-input').value = result.focus;
+  showNotice('Next-game focus set. You can edit it above.');
+});
+
+$('copy-review').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('review-output').textContent);
+    showNotice('Review copied.');
+  } catch {
+    showNotice('Could not copy. Select the review text and copy it manually.', true);
+  }
+});
+
+$('delete-match').addEventListener('click', async () => {
+  if (busy || !selectedMatch) return;
+  await notesSavePromise;
+  const result = await window.coach.deleteMatch(selectedMatch.id);
+  if (!result.ok) {
+    showNotice(result.error || 'Could not delete that match.', true);
+    return;
+  }
+  await refreshMatchHistory(null);
+  showNotice('Match deleted.');
+});
+
+$('export-matches').addEventListener('click', async () => {
+  if (busy || matchHistory.length === 0) return;
+  const result = await window.coach.exportMatches();
+  if (!result.ok) showNotice(result.error || 'Could not export matches.', true);
+  else if (result.exported) showNotice(`Exported ${result.count} matches.`);
+});
 
 $('delete-history').addEventListener('click', async () => {
   if (busy || matchHistory.length === 0) return;
@@ -319,6 +427,12 @@ $('hide').addEventListener('click', () => window.coach.hide());
   try {
     await refreshKeyStatus();
     await refreshMatchHistory();
+    const focusResult = await window.coach.getFocus();
+    if (focusResult.ok) $('focus-input').value = focusResult.focus;
+    const styleResult = await window.coach.getReviewStyle();
+    if (styleResult.ok) $('review-style').value = styleResult.style;
+    const modelResult = await window.coach.getReviewModel();
+    if (modelResult.ok) $('review-model').value = modelResult.model;
   } catch (error) {
     setKeyStatus(false);
     showNotice(error.message || 'Could not load saved app data.', true);

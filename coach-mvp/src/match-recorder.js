@@ -3,6 +3,7 @@
 const SAMPLE_INTERVAL_SECONDS = 30;
 const MAX_SAMPLES = 150;
 const MAX_SAVED_MATCHES = 10;
+const HIGH_GOLD = 1500;
 
 function makeId(now = Date.now()) {
   return `${now}-${Math.random().toString(36).slice(2, 8)}`;
@@ -36,7 +37,13 @@ function makeSample(state) {
   };
 }
 
-function createMatch(state, startedAt = Date.now()) {
+const MAX_FOCUS_LENGTH = 120;
+
+function cleanFocus(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, MAX_FOCUS_LENGTH);
+}
+
+function createMatch(state, startedAt = Date.now(), focus = '') {
   return {
     id: makeId(startedAt),
     startedAt,
@@ -44,6 +51,7 @@ function createMatch(state, startedAt = Date.now()) {
     status: 'recording',
     endReason: null,
     result: null,
+    focus: cleanFocus(focus),
     champion: String(state.champion || 'Unknown champion'),
     position: String(state.position || 'Unknown'),
     gameMode: String(state.gameMode || 'Unknown'),
@@ -144,6 +152,11 @@ function summarizeMatch(match) {
   const deathsAdded = Math.max(0, toFinite(last.deaths) - toFinite(first.deaths));
   const csGained = Math.max(0, toFinite(last.cs) - toFinite(first.cs));
   const goldChange = toFinite(last.gold) - toFinite(first.gold);
+  const peakSample = match.samples.reduce(
+    (best, sample) => (toFinite(sample.gold) > toFinite(best.gold) ? sample : best),
+    match.samples[0]
+  );
+  const peakGold = { gold: toFinite(peakSample.gold), time: peakSample.gameTime };
   const averageCsPerMinute = match.samples.reduce((total, sample) => total + toFinite(sample.csPerMinute), 0)
     / match.samples.length;
 
@@ -157,6 +170,7 @@ function summarizeMatch(match) {
     endedAt: match.endedAt,
     endReason: match.endReason || null,
     result: match.result || null,
+    focus: cleanFocus(match.focus),
     duration: last.gameTime,
     sampleCount: match.samples.length,
     first: compactSample(first),
@@ -170,6 +184,9 @@ function summarizeMatch(match) {
     visionPerMinute: typeof last.visionScore === 'number' && toFinite(last.gameTimeSeconds) > 0
       ? Number((last.visionScore / (toFinite(last.gameTimeSeconds) / 60)).toFixed(2))
       : null,
+    peakUnspentGold: peakGold.gold,
+    peakUnspentGoldTime: peakGold.time,
+    highGoldSnapshots: match.samples.filter((sample) => toFinite(sample.gold) >= HIGH_GOLD).length,
     csAt10: statAt(match.samples, 10, 'cs'),
     csAt15: statAt(match.samples, 15, 'cs'),
     deathTimes: findDeathTimes(match.samples),
@@ -223,6 +240,8 @@ function isNewMatch(activeMatch, state) {
 }
 
 module.exports = {
+  MAX_FOCUS_LENGTH,
+  cleanFocus,
   MAX_SAVED_MATCHES,
   MAX_SAMPLES,
   SAMPLE_INTERVAL_SECONDS,
