@@ -1,4 +1,4 @@
-# League Coach MVP v3.1
+# League Coach MVP v3.3
 
 A small Windows desktop prototype that records your own League of Legends stats and generates a retrospective AI review after a match. AI reviews use Groq's API.
 
@@ -30,7 +30,7 @@ A small Windows desktop prototype that records your own League of Legends stats 
 - Has an opt-in **Auto-review when a match ends** checkbox (off by default). When a match ends normally (a `GameEnd` event, not a dropped connection), the app requests the review itself using your saved key and notes. It uses your Groq quota and fails silently; the Analyze button still works.
 - Has a **Review style** dropdown (Balanced, Blunt, Supportive) that only changes the tone of the review. The factual rules (no invented causes, no live advice, no insults) are the same in every style.
 - Has an **Export Matches (CSV)** button that saves your stats (not your notes or reviews) to a file you choose. Your own focus line is included; text that looks like a spreadsheet formula is neutralised.
-- Has a **Progress** panel: a table of your saved matches (CS@10, CS@15, deaths, vision per minute, win/loss) with averages and a W/L record. Partial captures are listed but left out of the averages. It is built only from data already saved on your PC; no AI request is made.
+- Has a **Progress** panel with a champion filter: a table of your saved matches (CS@10, CS@15, deaths, vision per minute, win/loss) with averages and a W/L record. Partial captures are listed but left out of the averages. It is built only from data already saved on your PC; no AI request is made.
 - Has a Use As Next Focus button that copies the first sentence of the review's "Next practice focus" section into your focus field (you can edit it).
 - Has a Copy Review button for the saved review text.
 - Lets you delete a single saved match or all of them.
@@ -104,3 +104,8 @@ References:
 - The actual Electron install, Windows launch, League connection, and Groq API request still need to be tested on a Windows PC.
 - Sampling every 30 seconds is not a replay. The AI cannot determine the cause of a death, enemy actions, lane state, or events between snapshots.
 - The local API may temporarily disconnect. If no `GameEnd` event is received, a 60-second disconnect window is used and the saved session is labelled as potentially incomplete.
+
+## Web service sync (v3.3, optional)
+You can host the web version on Render (see `../server/README.md`) and upload your matches to it.
+Privacy: when you use Sync, your saved matches, notes and reviews are sent to the web service address you enter.
+The address and token are stored encrypted on this PC. Nothing is uploaded unless you press Sync now or enable automatic sync.

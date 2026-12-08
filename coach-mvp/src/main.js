@@ -9,6 +9,7 @@ const { isValidGroqApiKey, normalizeModel, normalizeReviewLanguage, normalizeRev
 const { inspectRaw, normalizeGameData } = require('./game-data');
 const { getNudges, normalizeNudgeSettings } = require('./nudges');
 const { toCsv } = require('./export-csv');
+const { describeSyncResult, normalizeServerUrl } = require('./sync-config');
 const { isVisibleOnAny, sanitizeWindowState } = require('./window-state');
 const {
   MAX_SAVED_MATCHES,
@@ -40,12 +41,14 @@ const ANALYSIS_COOLDOWN_MS = 5000;
 
 let mainWindow;
 let keyFile;
+let syncFile;
+let syncInProgress = false;
 let windowFile;
 let windowState = sanitizeWindowState();
 let windowSaveTimer = null;
 let matchFile;
 function emptyStore() {
-  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), reviewLanguage: 'en', autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
+  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), reviewLanguage: 'en', autoSync: false, autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
 }
 
 let matchStore = emptyStore();
@@ -126,7 +129,7 @@ async function loadMatchStore() {
       active.lastSeenAt = Date.now();
       active.recoveredAfterRestart = true;
     }
-    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), reviewLanguage: normalizeReviewLanguage(parsed.reviewLanguage), autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
+    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), reviewLanguage: normalizeReviewLanguage(parsed.reviewLanguage), autoSync: parsed.autoSync === true, autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
   } catch (error) {
     // A missing file is normal on first launch. Anything else (e.g. a damaged
     // file) is kept as .corrupt so the next save cannot silently destroy it.
@@ -158,6 +161,7 @@ async function finishActiveMatch(reason, result = null) {
   }
   matchStore.active = null;
   await saveMatchStore();
+  if (matchStore.autoSync) syncToServer().catch(() => {});
   return true;
 }
 
@@ -339,6 +343,64 @@ async function analyzeLastMatch(matchId, notes) {
   }
 }
 
+const SYNC_TIMEOUT_MS = 90000; // a sleeping Render service can take a while to wake
+
+async function readSyncConfig() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const config = JSON.parse(safeStorage.decryptString(await fs.readFile(syncFile)));
+    return config?.url && config?.token ? { url: normalizeServerUrl(config.url), token: String(config.token) } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveSyncConfig(url, token) {
+  const cleanUrl = normalizeServerUrl(url);
+  const cleanToken = String(token || '').trim();
+  if (cleanToken.length < 16) throw new Error('Enter the access token (COACH_TOKEN) from your web service.');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is unavailable on this system.');
+  const encrypted = safeStorage.encryptString(JSON.stringify({ url: cleanUrl, token: cleanToken }));
+  const temporaryFile = `${syncFile}.tmp`;
+  await fs.writeFile(temporaryFile, encrypted, { mode: 0o600 });
+  await fs.rename(temporaryFile, syncFile);
+  return cleanUrl;
+}
+
+async function syncToServer() {
+  if (syncInProgress) throw new Error('A sync is already running.');
+  const config = await readSyncConfig();
+  if (!config) throw new Error('Save your web service address and token first.');
+  if (matchStore.history.length === 0) throw new Error('There are no saved matches to sync.');
+
+  syncInProgress = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
+  try {
+    let response;
+    try {
+      response = await fetch(`${config.url}/api/sync`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matches: matchStore.history })
+      });
+    } catch (error) {
+      throw new Error(error?.name === 'AbortError'
+        ? 'The web service took too long to answer. If it was asleep, try again.'
+        : 'Could not reach the web service. Check the address and your connection.');
+    }
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401) throw new Error('The web service rejected the access token.');
+    if (response.status === 429) throw new Error('The web service says too many attempts. Wait a few minutes.');
+    if (!response.ok) throw new Error(String(body?.error || `Sync failed (HTTP ${response.status}).`).slice(0, 200));
+    return { ...body, message: describeSyncResult(body) };
+  } finally {
+    clearTimeout(timeout);
+    syncInProgress = false;
+  }
+}
+
 const MIN_TREND_MATCHES = 3;
 
 async function reviewRecentMatches() {
@@ -463,6 +525,7 @@ if (!app.requestSingleInstanceLock()) {
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
   keyFile = path.join(app.getPath('userData'), 'groq-key.enc');
+  syncFile = path.join(app.getPath('userData'), 'sync.enc');
   matchFile = path.join(app.getPath('userData'), 'match-history.json');
   windowFile = path.join(app.getPath('userData'), 'window-state.json');
   await loadMatchStore();
@@ -549,6 +612,24 @@ ipcMain.handle('auto:save', (_event, enabled) => ipcResult(async () => {
   await saveMatchStore();
   return { autoReview: matchStore.autoReview };
 }));
+ipcMain.handle('sync:get', () => ipcResult(async () => {
+  const config = await readSyncConfig();
+  return { configured: Boolean(config), url: config?.url || '', autoSync: matchStore.autoSync };
+}));
+ipcMain.handle('sync:save', (_event, payload) => ipcResult(async () => ({ url: await saveSyncConfig(payload?.url, payload?.token) })));
+ipcMain.handle('sync:remove', () => ipcResult(async () => {
+  await fs.rm(syncFile, { force: true });
+  matchStore.autoSync = false;
+  await saveMatchStore();
+  return {};
+}));
+ipcMain.handle('sync:auto', (_event, enabled) => ipcResult(async () => {
+  if (enabled === true && !(await readSyncConfig())) throw new Error('Save your web service address and token first.');
+  matchStore.autoSync = enabled === true;
+  await saveMatchStore();
+  return { autoSync: matchStore.autoSync };
+}));
+ipcMain.handle('sync:run', () => ipcResult(syncToServer));
 ipcMain.handle('language:get', () => ipcResult(async () => ({ language: matchStore.reviewLanguage })));
 ipcMain.handle('language:save', (_event, language) => ipcResult(async () => {
   matchStore.reviewLanguage = normalizeReviewLanguage(language);

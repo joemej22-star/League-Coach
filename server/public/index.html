@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>League Coach</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/web.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand"><span class="dot"></span> LEAGUE COACH <span class="muted">/ WEB</span></div>
+    <div class="window-actions"><button id="sign-out" class="window-button" title="Sign out" aria-label="Sign out" hidden>×</button></div>
+  </header>
+
+  <main>
+    <section id="login" class="review-section">
+      <div class="eyebrow">SIGN IN</div>
+      <label class="field-label" for="token">Access token (COACH_TOKEN)</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your access token">
+      <button id="sign-in" type="button">SIGN IN</button>
+    </section>
+
+    <div id="notice" class="notice" aria-live="polite"></div>
+
+    <div id="app" hidden>
+      <section class="review-section">
+        <div class="eyebrow">PROGRESS</div>
+        <label class="field-label" for="progress-champion">Champion</label>
+        <select id="progress-champion"><option value="">All champions</option></select>
+        <div id="progress-empty" class="hint">No matches yet. Sync them from the desktop app.</div>
+        <table id="progress-table" class="progress-table" hidden>
+          <thead><tr><th>Match</th><th>CS@10</th><th>CS@15</th><th>Deaths</th><th>Vis/min</th></tr></thead>
+          <tbody id="progress-body"></tbody>
+        </table>
+        <div id="progress-note" class="hint" hidden></div>
+        <button id="trend-button" type="button" class="secondary trend-button" disabled>REVIEW MY LAST MATCHES</button>
+        <pre id="trend-output" class="review-output" hidden></pre>
+      </section>
+
+      <section class="review-section">
+        <div class="eyebrow">MATCHES</div>
+        <label class="field-label" for="match-history">Saved matches</label>
+        <select id="match-history"></select>
+        <div id="match-card" class="match-card" hidden>
+          <div id="review-champion" class="review-champion">--</div>
+          <div id="review-meta" class="review-meta">--</div>
+          <div class="review-stats">
+            <div><span class="stat-label">FINAL K / D / A</span><strong id="review-kda">--</strong></div>
+            <div><span class="stat-label">FINAL CS</span><strong id="review-cs">--</strong></div>
+            <div><span class="stat-label">FINAL GOLD</span><strong id="review-gold">--</strong></div>
+          </div>
+          <div id="review-stat-note" class="review-stat-note">--</div>
+          <div id="focus-rating-wrap" hidden>
+            <label id="focus-rating-label" class="field-label" for="focus-rating">Did you follow your focus?</label>
+            <select id="focus-rating">
+              <option value="">Not rated</option>
+              <option value="yes">Yes</option>
+              <option value="partly">Partly</option>
+              <option value="no">No</option>
+            </select>
+          </div>
+        </div>
+        <label class="field-label" for="review-notes">Your notes (optional)</label>
+        <textarea id="review-notes" rows="3" maxlength="900" placeholder="What felt difficult? What do you want to improve?" disabled></textarea>
+        <button id="analyze-button" type="button" disabled>ANALYZE SELECTED MATCH</button>
+        <pre id="review-output" class="review-output" hidden></pre>
+        <button id="delete-match" type="button" class="text-button" disabled>DELETE THIS MATCH</button>
+      </section>
+
+      <details class="settings">
+        <summary>Review settings</summary>
+        <div class="settings-content">
+          <label class="field-label" for="review-language">Review language</label>
+          <select id="review-language">
+            <option value="en">English</option>
+            <option value="zh">简体中文</option>
+            <option value="es">Español</option>
+            <option value="pt">Português (Brasil)</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="id">Bahasa Indonesia</option>
+            <option value="fil">Filipino</option>
+            <option value="ko">한국어</option>
+          </select>
+          <label class="field-label" for="review-model">Review model</label>
+          <select id="review-model">
+            <option value="openai/gpt-oss-20b">gpt-oss-20b (faster)</option>
+            <option value="openai/gpt-oss-120b">gpt-oss-120b (stronger)</option>
+          </select>
+          <label class="field-label" for="review-style">Review style</label>
+          <select id="review-style">
+            <option value="balanced">Balanced</option>
+            <option value="blunt">Blunt</option>
+            <option value="supportive">Supportive</option>
+          </select>
+          <div id="key-status" class="hint"></div>
+        </div>
+      </details>
+    </div>
+  </main>
+
+  <script src="/progress.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

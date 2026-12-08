@@ -1,0 +1,13 @@
+{
+  "name": "league-coach-mvp",
+  "version": "3.3.0",
+  "private": true,
+  "description": "League Coach web service (runs on Render). The Electron desktop app is in coach-mvp/.",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test \"server/**/*.test.js\" \"coach-mvp/src/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { summarizeProgress } = require('./progress');
+const { championOptions, filterByChampion, summarizeProgress } = require('./progress');
 
 const match = (overrides) => ({
   champion: 'Ahri',
@@ -54,4 +54,16 @@ test('focus ratings are totalled from complete matches only', () => {
   ]);
   assert.equal(averages.focus, '1 yes, 1 partly, 0 no');
   assert.equal(summarizeProgress([match({})]).averages.focus, null);
+});
+
+test('champion options are distinct and sorted, and the filter keeps only that champion', () => {
+  const history = [match({ champion: 'Lux' }), match({ champion: 'Ahri' }), match({ champion: 'Lux' }), { champion: '' }, null];
+  assert.deepEqual(championOptions(history), ['Ahri', 'Lux']);
+  assert.deepEqual(championOptions(null), []);
+  assert.equal(filterByChampion(history, 'Lux').length, 2);
+  assert.equal(filterByChampion(history, '').length, 5);
+  assert.equal(filterByChampion(history, 'Zed').length, 0);
+  const lux = summarizeProgress(filterByChampion([match({ champion: 'Lux', csAt10: 90 }), match({ champion: 'Ahri', csAt10: 50 })], 'Lux'));
+  assert.equal(lux.rows.length, 1);
+  assert.equal(lux.averages.cs10, 90);
 });

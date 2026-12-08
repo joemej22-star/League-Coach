@@ -129,6 +129,8 @@
     <details class="settings progress">
       <summary>Progress (saved matches)</summary>
       <div class="settings-content">
+        <label class="field-label" for="progress-champion">Champion</label>
+        <select id="progress-champion"><option value="">All champions</option></select>
         <div id="progress-empty" class="hint">Play and save a match to see your progress.</div>
         <table id="progress-table" class="progress-table" hidden>
           <thead><tr><th>Match</th><th>CS@10</th><th>CS@15</th><th>Deaths</th><th>Vis/min</th></tr></thead>
@@ -142,6 +144,21 @@
     </details>
 
     <div id="notice" class="notice" aria-live="polite">Live mode displays your stats only. AI review unlocks after the match.</div>
+
+    <details class="settings">
+      <summary>Web service sync</summary>
+      <div class="settings-content">
+        <input id="sync-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-service.onrender.com">
+        <input id="sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="Access token (COACH_TOKEN)">
+        <div class="settings-actions">
+          <button id="sync-save" type="button">SAVE</button>
+          <button id="sync-remove" type="button" class="secondary">REMOVE</button>
+        </div>
+        <button id="sync-now" type="button" class="secondary trend-button" disabled>SYNC NOW</button>
+        <label class="field-label check-label"><input id="auto-sync" type="checkbox" disabled> Sync automatically when a match is saved</label>
+        <div id="sync-message" class="hint">Uploads your saved matches, notes and reviews to your own web service. Optional.</div>
+      </div>
+    </details>
 
     <details class="settings">
       <summary>Diagnostics</summary>

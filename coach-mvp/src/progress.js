@@ -50,4 +50,18 @@ function summarizeProgress(history) {
   };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { summarizeProgress };
+// Distinct champion names in the history, sorted, for the filter dropdown.
+function championOptions(history) {
+  const names = (Array.isArray(history) ? history : [])
+    .map((match) => String(match?.champion || '').trim())
+    .filter(Boolean);
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
+function filterByChampion(history, champion) {
+  const list = Array.isArray(history) ? history : [];
+  const name = String(champion || '');
+  return name ? list.filter((match) => match?.champion === name) : list;
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { championOptions, filterByChampion, summarizeProgress };

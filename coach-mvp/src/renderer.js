@@ -167,7 +167,14 @@ function renderHistory(history, preferredId = selectedMatchId) {
 
 const PROGRESS_ROWS_SHOWN = 15;
 
-function renderProgress(history) {
+function renderProgress(allHistory) {
+  const select = $('progress-champion');
+  const chosen = select.value;
+  const names = championOptions(allHistory);
+  select.replaceChildren(new Option('All champions', ''));
+  for (const name of names) select.appendChild(new Option(name, name));
+  select.value = names.includes(chosen) ? chosen : '';
+  const history = filterByChampion(allHistory, select.value);
   const { rows, averages } = summarizeProgress(history);
   const dash = (value) => (value === null || value === undefined ? '–' : String(value));
   const body = $('progress-body');
@@ -186,7 +193,7 @@ function renderProgress(history) {
   $('progress-table').hidden = rows.length === 0;
   $('progress-empty').hidden = rows.length > 0;
   $('progress-note').hidden = rows.length === 0;
-  $('progress-note').textContent = `Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.${rows.length > PROGRESS_ROWS_SHOWN ? ` Showing the latest ${PROGRESS_ROWS_SHOWN} of ${rows.length}; averages use all ${rows.length}.` : ''}`;
+  $('progress-note').textContent = `Average (complete${$('progress-champion').value ? ` ${$('progress-champion').value}` : ''} matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.${rows.length > PROGRESS_ROWS_SHOWN ? ` Showing the latest ${PROGRESS_ROWS_SHOWN} of ${rows.length}; averages use all ${rows.length}.` : ''}`;
 }
 
 function renderMatch(match) {
@@ -397,6 +404,49 @@ $('restore-backup').addEventListener('click', async () => {
   showNotice(`Restored ${result.added} new matches${result.skipped ? `; skipped ${result.skipped} already saved or unusable` : ''}.`);
 });
 
+function showSyncSettings(settings) {
+  $('sync-url').value = settings.url || '';
+  $('sync-token').value = '';
+  $('sync-now').disabled = !settings.configured;
+  $('auto-sync').disabled = !settings.configured;
+  $('auto-sync').checked = Boolean(settings.configured && settings.autoSync);
+}
+
+async function refreshSyncSettings() {
+  const result = await window.coach.getSyncSettings();
+  if (result.ok) showSyncSettings(result);
+}
+
+$('sync-save').addEventListener('click', async () => {
+  $('sync-message').textContent = 'Saving…';
+  const result = await window.coach.saveSyncSettings({ url: $('sync-url').value, token: $('sync-token').value });
+  $('sync-message').textContent = result.ok ? 'Saved on this PC. Press Sync now to upload.' : (result.error || 'Could not save.');
+  if (result.ok) await refreshSyncSettings();
+});
+
+$('sync-remove').addEventListener('click', async () => {
+  const result = await window.coach.removeSyncSettings();
+  $('sync-message').textContent = result.ok ? 'Removed.' : (result.error || 'Could not remove.');
+  await refreshSyncSettings();
+});
+
+$('sync-now').addEventListener('click', async () => {
+  $('sync-now').disabled = true;
+  $('sync-message').textContent = 'Syncing… a sleeping service can take up to a minute.';
+  try {
+    const result = await window.coach.syncNow();
+    $('sync-message').textContent = result.ok ? result.message : (result.error || 'Sync failed.');
+  } finally {
+    await refreshSyncSettings();
+  }
+});
+
+$('auto-sync').addEventListener('change', async () => {
+  const result = await window.coach.setAutoSync($('auto-sync').checked);
+  if (!result.ok) $('sync-message').textContent = result.error || 'Could not change auto-sync.';
+  await refreshSyncSettings();
+});
+
 $('diag-copy').addEventListener('click', async () => {
   renderDiagnostics();
   try {
@@ -484,6 +534,8 @@ $('review-style').addEventListener('change', async () => {
   if (!result.ok) showNotice(result.error || 'Could not save the review style.', true);
   else $('review-style').value = result.style;
 });
+
+$('progress-champion').addEventListener('change', () => renderProgress(matchHistory));
 
 $('analyze-button').addEventListener('click', analyzeMatch);
 
@@ -581,6 +633,7 @@ $('hide').addEventListener('click', () => window.coach.hide());
     if (focusResult.ok) $('focus-input').value = focusResult.focus;
     const styleResult = await window.coach.getReviewStyle();
     if (styleResult.ok) $('review-style').value = styleResult.style;
+    await refreshSyncSettings();
     const pinResult = await window.coach.getAlwaysOnTop();
     if (pinResult.ok) $('always-on-top').checked = pinResult.alwaysOnTop;
     const limitResult = await window.coach.getHistoryLimit();
