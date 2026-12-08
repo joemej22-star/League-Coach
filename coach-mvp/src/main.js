@@ -5,8 +5,8 @@ const https = require('node:https');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { isValidGroqApiKey, normalizeModel, normalizeReviewStyle, requestGroqReview, requestTrendReview } = require('./groq-client');
-const { normalizeGameData } = require('./game-data');
+const { isValidGroqApiKey, normalizeModel, normalizeReviewLanguage, normalizeReviewStyle, requestGroqReview, requestTrendReview } = require('./groq-client');
+const { inspectRaw, normalizeGameData } = require('./game-data');
 const { getNudges, normalizeNudgeSettings } = require('./nudges');
 const { toCsv } = require('./export-csv');
 const { isVisibleOnAny, sanitizeWindowState } = require('./window-state');
@@ -45,7 +45,7 @@ let windowState = sanitizeWindowState();
 let windowSaveTimer = null;
 let matchFile;
 function emptyStore() {
-  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
+  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), reviewLanguage: 'en', autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
 }
 
 let matchStore = emptyStore();
@@ -126,7 +126,7 @@ async function loadMatchStore() {
       active.lastSeenAt = Date.now();
       active.recoveredAfterRestart = true;
     }
-    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
+    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), reviewLanguage: normalizeReviewLanguage(parsed.reviewLanguage), autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
   } catch (error) {
     // A missing file is normal on first launch. Anything else (e.g. a damaged
     // file) is kept as .corrupt so the next save cannot silently destroy it.
@@ -210,6 +210,8 @@ async function pollGame() {
     return {
       connected: !ended,
       state: ended ? null : state,
+      appVersion: app.getVersion(),
+      fields: inspectRaw(raw),
       nudges: ended ? [] : getNudges(state, matchStore.active?.samples, matchStore.nudgeSettings),
       focus: ended ? '' : matchStore.focus,
       review: getLatestReview(),
@@ -325,7 +327,8 @@ async function analyzeLastMatch(matchId, notes) {
     const review = await requestGroqReview(apiKey, summary, cleanedNotes, {
       previous: previousMatchLines(matchStore.history, match.id),
       style: matchStore.reviewStyle,
-      model: matchStore.reviewModel
+      model: matchStore.reviewModel,
+      language: matchStore.reviewLanguage
     });
     match.notes = cleanedNotes;
     match.review = review;
@@ -358,7 +361,8 @@ async function reviewRecentMatches() {
   try {
     const review = await requestTrendReview(apiKey, lines, {
       style: matchStore.reviewStyle,
-      model: matchStore.reviewModel
+      model: matchStore.reviewModel,
+      language: matchStore.reviewLanguage
     });
     return { review, matchCount: lines.length };
   } finally {
@@ -544,6 +548,12 @@ ipcMain.handle('auto:save', (_event, enabled) => ipcResult(async () => {
   matchStore.autoReview = enabled === true;
   await saveMatchStore();
   return { autoReview: matchStore.autoReview };
+}));
+ipcMain.handle('language:get', () => ipcResult(async () => ({ language: matchStore.reviewLanguage })));
+ipcMain.handle('language:save', (_event, language) => ipcResult(async () => {
+  matchStore.reviewLanguage = normalizeReviewLanguage(language);
+  await saveMatchStore();
+  return { language: matchStore.reviewLanguage };
 }));
 ipcMain.handle('model:get', () => ipcResult(async () => ({ model: matchStore.reviewModel })));
 ipcMain.handle('model:save', (_event, model) => ipcResult(async () => {

@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('coach', {
   saveNudgeSettings: (settings) => ipcRenderer.invoke('nudges:save', settings),
   getAutoReview: () => ipcRenderer.invoke('auto:get'),
   saveAutoReview: (enabled) => ipcRenderer.invoke('auto:save', enabled),
+  getReviewLanguage: () => ipcRenderer.invoke('language:get'),
+  saveReviewLanguage: (language) => ipcRenderer.invoke('language:save', language),
   getReviewModel: () => ipcRenderer.invoke('model:get'),
   saveReviewModel: (model) => ipcRenderer.invoke('model:save', model),
   getReviewStyle: () => ipcRenderer.invoke('style:get'),

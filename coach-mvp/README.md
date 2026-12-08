@@ -1,4 +1,4 @@
-# League Coach MVP v2.9
+# League Coach MVP v3.1
 
 A small Windows desktop prototype that records your own League of Legends stats and generates a retrospective AI review after a match. AI reviews use Groq's API.
 
@@ -18,6 +18,8 @@ A small Windows desktop prototype that records your own League of Legends stats 
 
 - Detects Riot's `GameEnd` event when available.
 - If the local game API disconnects without a `GameEnd` event, waits 60 seconds before saving the session as **unconfirmed / possibly incomplete**.
+- Has a **Review language** dropdown (English, Simplified Chinese, Spanish, Brazilian Portuguese, Vietnamese, Indonesian, Filipino, Korean) for single-match and multi-match reviews. The three section headings always stay in English. Quality outside English depends on the model and is not verified.
+- Has a **Diagnostics** panel with a Copy button. While a match is live it checks that the League data contains the fields this app reads (your player, CS, vision score, events), and it counts how many saved matches captured Win/Loss and vision. It contains only counts and yes/no flags. Use it on your first real match to confirm the field names are right.
 - Has **Back up** and **Restore** buttons (Window and storage settings). A backup is one JSON file of your matches, notes and reviews that you save wherever you like. Restoring validates the file and only adds matches you do not already have (up to 50 total); it never overwrites existing ones and never touches your API key.
 - Remembers the window position and size between launches (`window-state.json`; a saved spot on a monitor that is no longer connected is ignored), and has a **Keep this window on top** checkbox (on by default).
 - Keeps your last 10, 25 or 50 local match records (Window and storage settings, default 10). Lowering the number never deletes anything immediately; older matches are dropped the next time a match is saved.

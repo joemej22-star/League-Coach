@@ -34,6 +34,29 @@ const REVIEW_STYLES = {
 };
 const DEFAULT_REVIEW_STYLE = 'balanced';
 
+// Codes are stored; the English names go into the prompt.
+const REVIEW_LANGUAGES = {
+  en: 'English',
+  zh: 'Simplified Chinese',
+  es: 'Spanish',
+  pt: 'Brazilian Portuguese',
+  vi: 'Vietnamese',
+  id: 'Indonesian',
+  fil: 'Filipino',
+  ko: 'Korean'
+};
+const DEFAULT_REVIEW_LANGUAGE = 'en';
+
+function normalizeReviewLanguage(value) {
+  return Object.prototype.hasOwnProperty.call(REVIEW_LANGUAGES, value) ? value : DEFAULT_REVIEW_LANGUAGE;
+}
+
+function languageLine(value) {
+  const code = normalizeReviewLanguage(value);
+  if (code === DEFAULT_REVIEW_LANGUAGE) return '';
+  return `Write the review in ${REVIEW_LANGUAGES[code]}, but keep the section headings exactly as given in English and keep stat names and numbers unchanged.`;
+}
+
 function normalizeReviewStyle(value) {
   return Object.prototype.hasOwnProperty.call(REVIEW_STYLES, value) ? value : DEFAULT_REVIEW_STYLE;
 }
@@ -43,11 +66,11 @@ function isValidGroqApiKey(value) {
   return key.startsWith('gsk_') && key.length >= 24;
 }
 
-function buildGroqRequestBody(summary, notes = '', previous = [], style = DEFAULT_REVIEW_STYLE, model = GROQ_MODEL) {
+function buildGroqRequestBody(summary, notes = '', previous = [], style = DEFAULT_REVIEW_STYLE, model = GROQ_MODEL, language = DEFAULT_REVIEW_LANGUAGE) {
   return {
     model: normalizeModel(model),
     messages: [
-      { role: 'system', content: [REVIEW_INSTRUCTIONS, REVIEW_STYLES[normalizeReviewStyle(style)]].filter(Boolean).join(' ') },
+      { role: 'system', content: [REVIEW_INSTRUCTIONS, REVIEW_STYLES[normalizeReviewStyle(style)], languageLine(language)].filter(Boolean).join(' ') },
       {
         role: 'user',
         content: [
@@ -108,11 +131,11 @@ const TREND_INSTRUCTIONS = [
   'Be specific, direct, and constructive. Avoid generic praise or insults.'
 ].join(' ');
 
-function buildTrendRequestBody(lines, style = DEFAULT_REVIEW_STYLE, model = GROQ_MODEL) {
+function buildTrendRequestBody(lines, style = DEFAULT_REVIEW_STYLE, model = GROQ_MODEL, language = DEFAULT_REVIEW_LANGUAGE) {
   return {
     model: normalizeModel(model),
     messages: [
-      { role: 'system', content: [TREND_INSTRUCTIONS, REVIEW_STYLES[normalizeReviewStyle(style)]].filter(Boolean).join(' ') },
+      { role: 'system', content: [TREND_INSTRUCTIONS, REVIEW_STYLES[normalizeReviewStyle(style)], languageLine(language)].filter(Boolean).join(' ') },
       { role: 'user', content: `RECENT MATCHES (newest first):\n${JSON.stringify(lines)}` }
     ],
     reasoning_effort: 'low',
@@ -171,13 +194,13 @@ async function postToGroq(apiKey, requestBody, options = {}) {
 function requestGroqReview(apiKey, summary, notes = '', options = {}) {
   return postToGroq(
     apiKey,
-    buildGroqRequestBody(summary, notes, options.previous, options.style, options.model),
+    buildGroqRequestBody(summary, notes, options.previous, options.style, options.model, options.language),
     options
   );
 }
 
 function requestTrendReview(apiKey, lines, options = {}) {
-  return postToGroq(apiKey, buildTrendRequestBody(lines, options.style, options.model), options);
+  return postToGroq(apiKey, buildTrendRequestBody(lines, options.style, options.model, options.language), options);
 }
 
 module.exports = {
@@ -185,6 +208,7 @@ module.exports = {
   GROQ_MODEL,
   GROQ_MODELS,
   GROQ_REQUEST_TIMEOUT_MS,
+  REVIEW_LANGUAGES,
   REVIEW_STYLES,
   buildGroqRequestBody,
   buildTrendRequestBody,
@@ -192,6 +216,7 @@ module.exports = {
   getGroqErrorMessage,
   isValidGroqApiKey,
   normalizeModel,
+  normalizeReviewLanguage,
   normalizeReviewStyle,
   requestGroqReview,
   requestTrendReview

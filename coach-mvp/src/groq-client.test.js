@@ -196,3 +196,16 @@ test('requestTrendReview posts to Groq and returns the text', async () => {
   assert.equal(text, 'Patterns ok');
   assert.match(sent.messages[1].content, /RECENT MATCHES/);
 });
+
+test('review language adds one prompt line, keeps English headings, and falls back to English', () => {
+  const { REVIEW_LANGUAGES, normalizeReviewLanguage, buildTrendRequestBody } = require('./groq-client');
+  const system = (language) => buildGroqRequestBody({}, '', [], 'balanced', undefined, language).messages[0].content;
+  assert.equal(system('en'), system(undefined));
+  assert.equal(system('klingon'), system('en'));
+  assert.match(system('vi'), /Write the review in Vietnamese/);
+  assert.match(system('vi'), /headings exactly as given in English/);
+  assert.equal(normalizeReviewLanguage('toString'), 'en');
+  assert.equal(Object.keys(REVIEW_LANGUAGES).length, 8);
+  assert.match(buildTrendRequestBody([], 'balanced', undefined, 'ko').messages[0].content, /Korean/);
+  assert.doesNotMatch(buildTrendRequestBody([], 'balanced').messages[0].content, /Write the review in/);
+});

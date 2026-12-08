@@ -12,6 +12,8 @@ let matchPending = false;
 let lastStateReceivedAt = 0;
 let notesSavePromise = Promise.resolve();
 let lastLatestKey = '';
+let lastFields = null;
+let appVersion = '';
 
 function setConnection(online, message) {
   $('connection').textContent = message;
@@ -80,6 +82,19 @@ function renderState(state) {
   updateControls();
 }
 
+function renderDiagnostics() {
+  const seconds = lastStateReceivedAt ? Math.max(0, Math.floor((Date.now() - lastStateReceivedAt) / 1000)) : 0;
+  const text = formatDiagnostics({
+    version: appVersion,
+    connected: Boolean(latestState),
+    secondsAgo: seconds,
+    fields: lastFields,
+    history: matchHistory
+  });
+  // Only touch the text when it changed, so selecting it to copy is not interrupted.
+  if ($('diag-output').textContent !== text) $('diag-output').textContent = text;
+}
+
 function renderNudges(nudges) {
   const container = $('nudges');
   container.replaceChildren();
@@ -100,6 +115,7 @@ function renderLiveFocus(focus) {
 
 function clearLiveState(message = 'Waiting for League…') {
   latestState = null;
+  lastFields = null;
   $('live-card').hidden = true;
   $('empty-state').hidden = false;
   $('empty-state').textContent = message;
@@ -253,6 +269,8 @@ async function pollGame() {
     if (result.connected && result.state) {
       matchPending = false;
       renderState(result.state);
+      appVersion = result.appVersion || appVersion;
+      lastFields = result.fields || null;
       renderNudges(result.nudges);
       renderLiveFocus(result.focus);
       showNotice('Live mode displays your own stats only. AI review is locked until the match ends.');
@@ -379,6 +397,16 @@ $('restore-backup').addEventListener('click', async () => {
   showNotice(`Restored ${result.added} new matches${result.skipped ? `; skipped ${result.skipped} already saved or unusable` : ''}.`);
 });
 
+$('diag-copy').addEventListener('click', async () => {
+  renderDiagnostics();
+  try {
+    await navigator.clipboard.writeText($('diag-output').textContent);
+    showNotice('Diagnostics copied.');
+  } catch {
+    showNotice('Could not copy. Select the diagnostics text and copy it manually.', true);
+  }
+});
+
 $('always-on-top').addEventListener('change', async () => {
   const result = await window.coach.setAlwaysOnTop($('always-on-top').checked);
   if (!result.ok) showNotice(result.error || 'Could not change the window setting.', true);
@@ -437,6 +465,12 @@ $('focus-rating').addEventListener('change', async () => {
   if (index >= 0) matchHistory[index] = result.match;
   if (selectedMatch?.id === matchId) selectedMatch = result.match;
   renderProgress(matchHistory);
+});
+
+$('review-language').addEventListener('change', async () => {
+  const result = await window.coach.saveReviewLanguage($('review-language').value);
+  if (!result.ok) showNotice(result.error || 'Could not save the review language.', true);
+  else $('review-language').value = result.language;
 });
 
 $('review-model').addEventListener('change', async () => {
@@ -555,6 +589,8 @@ $('hide').addEventListener('click', () => window.coach.hide());
     if (nudgeResult.ok) showNudgeSettings(nudgeResult.settings);
     const autoResult = await window.coach.getAutoReview();
     if (autoResult.ok) $('auto-review').checked = autoResult.autoReview;
+    const languageResult = await window.coach.getReviewLanguage();
+    if (languageResult.ok) $('review-language').value = languageResult.language;
     const modelResult = await window.coach.getReviewModel();
     if (modelResult.ok) $('review-model').value = modelResult.model;
   } catch (error) {
@@ -571,4 +607,6 @@ $('hide').addEventListener('click', () => window.coach.hide());
     const seconds = Math.max(0, Math.floor((Date.now() - lastStateReceivedAt) / 1000));
     $('updated-at').textContent = `Updated ${seconds}s ago`;
   }, 1000);
+  window.setInterval(renderDiagnostics, 1000);
+  renderDiagnostics();
 })();

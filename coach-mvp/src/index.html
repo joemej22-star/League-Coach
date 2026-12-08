@@ -100,6 +100,17 @@
         <option value="openai/gpt-oss-20b">gpt-oss-20b (faster)</option>
         <option value="openai/gpt-oss-120b">gpt-oss-120b (stronger)</option>
       </select>
+      <label class="field-label" for="review-language">Review language</label>
+      <select id="review-language">
+        <option value="en">English</option>
+        <option value="zh">简体中文</option>
+        <option value="es">Español</option>
+        <option value="pt">Português (Brasil)</option>
+        <option value="vi">Tiếng Việt</option>
+        <option value="id">Bahasa Indonesia</option>
+        <option value="fil">Filipino</option>
+        <option value="ko">한국어</option>
+      </select>
       <label class="field-label" for="review-style">Review style</label>
       <select id="review-style">
         <option value="balanced">Balanced</option>
@@ -131,6 +142,15 @@
     </details>
 
     <div id="notice" class="notice" aria-live="polite">Live mode displays your stats only. AI review unlocks after the match.</div>
+
+    <details class="settings">
+      <summary>Diagnostics</summary>
+      <div class="settings-content">
+        <pre id="diag-output" class="review-output"></pre>
+        <button id="diag-copy" type="button" class="secondary trend-button">COPY DIAGNOSTICS</button>
+        <div class="hint">Only counts and yes/no checks. No names, notes, reviews or keys.</div>
+      </div>
+    </details>
 
     <details class="settings">
       <summary>Window and storage settings</summary>
@@ -180,6 +200,7 @@
   </main>
   <script src="./focus-text.js"></script>
   <script src="./progress.js"></script>
+  <script src="./diagnostics-text.js"></script>
   <script src="./renderer.js"></script>
 </body>
 </html>

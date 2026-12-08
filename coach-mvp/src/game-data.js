@@ -97,7 +97,25 @@ function normalizeGameData(data, capturedAt = Date.now()) {
   };
 }
 
+// Reports which fields the app relies on exist in a raw League response.
+// Contains no player data, only yes/no flags, so it is safe to copy and share.
+function inspectRaw(data) {
+  const players = Array.isArray(data?.allPlayers) ? data.allPlayers : [];
+  const me = findActivePlayer(data?.activePlayer, players);
+  const scores = me?.scores && typeof me.scores === 'object' ? me.scores : null;
+  const has = (key) => Boolean(scores) && Object.prototype.hasOwnProperty.call(scores, key);
+  const events = data?.events?.Events;
+  return {
+    playerFound: Boolean(me),
+    hasCreepScore: has('creepScore'),
+    hasWardScore: has('wardScore'),
+    hasEvents: Array.isArray(events),
+    eventCount: Array.isArray(events) ? events.length : 0
+  };
+}
+
 module.exports = {
+  inspectRaw,
   findActivePlayer,
   formatGameTime,
   normalizeGameData
