@@ -59,3 +59,8 @@ test('auto-review is opt-in and only runs for normally ended matches', () => {
   assert.match(main, /endReason !== 'game_end_event'/);
   assert.match(renderer, /lastLatestKey/);
 });
+
+test('history is trimmed by the saved limit when a match is saved, not when it is changed', () => {
+  assert.match(main, /slice\(0, matchStore\.historyLimit\)/);
+  assert.doesNotMatch(main.slice(main.indexOf("'history-limit:save'")), /history = matchStore\.history\.slice/);
+});

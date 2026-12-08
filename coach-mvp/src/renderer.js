@@ -149,12 +149,15 @@ function renderHistory(history, preferredId = selectedMatchId) {
   renderProgress(matchHistory);
 }
 
+const PROGRESS_ROWS_SHOWN = 15;
+
 function renderProgress(history) {
   const { rows, averages } = summarizeProgress(history);
   const dash = (value) => (value === null || value === undefined ? '–' : String(value));
   const body = $('progress-body');
   body.replaceChildren();
-  for (const row of rows) {
+  const shownRows = rows.slice(0, PROGRESS_ROWS_SHOWN);
+  for (const row of shownRows) {
     const tr = document.createElement('tr');
     const label = `${row.champion}${row.result ? ` ${row.result[0]}` : ''}${row.partial ? ' (partial)' : ''}`;
     for (const text of [label, dash(row.cs10), dash(row.cs15), dash(row.deaths), dash(row.vision)]) {
@@ -167,7 +170,7 @@ function renderProgress(history) {
   $('progress-table').hidden = rows.length === 0;
   $('progress-empty').hidden = rows.length > 0;
   $('progress-note').hidden = rows.length === 0;
-  $('progress-note').textContent = `Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.`;
+  $('progress-note').textContent = `Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.${rows.length > PROGRESS_ROWS_SHOWN ? ` Showing the latest ${PROGRESS_ROWS_SHOWN} of ${rows.length}; averages use all ${rows.length}.` : ''}`;
 }
 
 function renderMatch(match) {
@@ -341,6 +344,61 @@ $('focus-input').addEventListener('change', async () => {
   else $('focus-input').value = result.focus;
 });
 
+function readNudgeSettings() {
+  return {
+    gold: $('nudge-gold').checked,
+    goldAt: Number($('nudge-gold-at').value),
+    cs: $('nudge-cs').checked,
+    deaths: $('nudge-deaths').checked
+  };
+}
+
+function showNudgeSettings(settings) {
+  $('nudge-gold').checked = settings.gold;
+  $('nudge-gold-at').value = settings.goldAt;
+  $('nudge-cs').checked = settings.cs;
+  $('nudge-deaths').checked = settings.deaths;
+}
+
+$('backup-matches').addEventListener('click', async () => {
+  const result = await window.coach.backupMatches();
+  if (!result.ok) showNotice(result.error || 'Could not back up your data.', true);
+  else if (result.done) showNotice(`Backed up ${result.count} matches.`);
+});
+
+$('restore-backup').addEventListener('click', async () => {
+  if (busy) return;
+  await notesSavePromise;
+  const result = await window.coach.restoreBackup();
+  if (!result.ok) {
+    showNotice(result.error || 'Could not restore the backup.', true);
+    return;
+  }
+  if (!result.done) return;
+  await refreshMatchHistory(selectedMatchId);
+  showNotice(`Restored ${result.added} new matches${result.skipped ? `; skipped ${result.skipped} already saved or unusable` : ''}.`);
+});
+
+$('always-on-top').addEventListener('change', async () => {
+  const result = await window.coach.setAlwaysOnTop($('always-on-top').checked);
+  if (!result.ok) showNotice(result.error || 'Could not change the window setting.', true);
+  $('always-on-top').checked = Boolean(result.ok && result.alwaysOnTop);
+});
+
+$('history-limit').addEventListener('change', async () => {
+  const result = await window.coach.saveHistoryLimit($('history-limit').value);
+  if (!result.ok) showNotice(result.error || 'Could not save the history size.', true);
+  else $('history-limit').value = String(result.limit);
+});
+
+for (const id of ['nudge-gold', 'nudge-gold-at', 'nudge-cs', 'nudge-deaths']) {
+  $(id).addEventListener('change', async () => {
+    const result = await window.coach.saveNudgeSettings(readNudgeSettings());
+    if (!result.ok) showNotice(result.error || 'Could not save reminder settings.', true);
+    else showNudgeSettings(result.settings);
+  });
+}
+
 $('auto-review').addEventListener('change', async () => {
   const result = await window.coach.saveAutoReview($('auto-review').checked);
   if (!result.ok) showNotice(result.error || 'Could not save the auto-review setting.', true);
@@ -489,6 +547,12 @@ $('hide').addEventListener('click', () => window.coach.hide());
     if (focusResult.ok) $('focus-input').value = focusResult.focus;
     const styleResult = await window.coach.getReviewStyle();
     if (styleResult.ok) $('review-style').value = styleResult.style;
+    const pinResult = await window.coach.getAlwaysOnTop();
+    if (pinResult.ok) $('always-on-top').checked = pinResult.alwaysOnTop;
+    const limitResult = await window.coach.getHistoryLimit();
+    if (limitResult.ok) $('history-limit').value = String(limitResult.limit);
+    const nudgeResult = await window.coach.getNudgeSettings();
+    if (nudgeResult.ok) showNudgeSettings(nudgeResult.settings);
     const autoResult = await window.coach.getAutoReview();
     if (autoResult.ok) $('auto-review').checked = autoResult.autoReview;
     const modelResult = await window.coach.getReviewModel();

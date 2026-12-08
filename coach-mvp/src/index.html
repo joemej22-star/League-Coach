@@ -133,6 +133,37 @@
     <div id="notice" class="notice" aria-live="polite">Live mode displays your stats only. AI review unlocks after the match.</div>
 
     <details class="settings">
+      <summary>Window and storage settings</summary>
+      <div class="settings-content">
+        <label class="field-label check-label"><input id="always-on-top" type="checkbox"> Keep this window on top of the game</label>
+        <div class="hint">The window also remembers its position and size.</div>
+        <div class="settings-actions">
+          <button id="backup-matches" type="button" class="secondary">BACK UP</button>
+          <button id="restore-backup" type="button" class="secondary">RESTORE</button>
+        </div>
+        <div class="hint">A backup is one JSON file with your matches, notes and reviews. Restoring only adds matches you do not already have. Keep the file private.</div>
+        <label class="field-label" for="history-limit">Matches to keep</label>
+        <select id="history-limit">
+          <option value="10">Last 10</option>
+          <option value="25">Last 25</option>
+          <option value="50">Last 50</option>
+        </select>
+        <div class="hint">Lowering this never deletes matches right away; older ones are dropped the next time a match is saved.</div>
+      </div>
+    </details>
+
+    <details class="settings">
+      <summary>Live reminder settings</summary>
+      <div class="settings-content">
+        <label class="field-label check-label"><input id="nudge-gold" type="checkbox"> Unspent gold reminder at</label>
+        <input id="nudge-gold-at" type="number" min="500" max="6000" step="100">
+        <label class="field-label check-label"><input id="nudge-cs" type="checkbox"> CS pace reminder (top, mid, bot, after 10:00)</label>
+        <label class="field-label check-label"><input id="nudge-deaths" type="checkbox"> 3+ deaths in 4 minutes reminder</label>
+        <div class="hint">Reminders only restate your own numbers and never use AI.</div>
+      </div>
+    </details>
+
+    <details class="settings">
       <summary>Groq API key settings</summary>
       <div class="settings-content">
         <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Groq API key (gsk_...)">

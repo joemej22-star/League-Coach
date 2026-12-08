@@ -2,7 +2,14 @@
 
 const SAMPLE_INTERVAL_SECONDS = 30;
 const MAX_SAMPLES = 150;
-const MAX_SAVED_MATCHES = 10;
+const HISTORY_LIMITS = [10, 25, 50];
+const DEFAULT_HISTORY_LIMIT = 10;
+const MAX_SAVED_MATCHES = 50; // hard cap on load, whatever the setting says
+
+function normalizeHistoryLimit(value) {
+  const number = Number(value);
+  return HISTORY_LIMITS.includes(number) ? number : DEFAULT_HISTORY_LIMIT;
+}
 const HIGH_GOLD = 1500;
 
 function makeId(now = Date.now()) {
@@ -234,6 +241,69 @@ function previousMatchLines(history, matchId, limit = 3) {
   return list.slice(index + 1).map(comparisonLine).filter(Boolean).slice(0, limit);
 }
 
+function shortText(value, max) {
+  return String(value ?? '').slice(0, max);
+}
+
+// Rebuilds a match from untrusted backup data, keeping only known fields with
+// known shapes. Returns null if it is not a usable match.
+function sanitizeImportedMatch(value) {
+  if (!value || typeof value !== 'object') return null;
+  if (typeof value.id !== 'string' || value.id.length === 0 || value.id.length > 80) return null;
+  if (!Array.isArray(value.samples) || value.samples.length === 0) return null;
+
+  const samples = value.samples
+    .filter((sample) => sample && typeof sample === 'object')
+    .slice(-MAX_SAMPLES)
+    .map(makeSample);
+  if (samples.length === 0) return null;
+
+  const last = samples[samples.length - 1];
+  const result = value.result === 'Win' || value.result === 'Loss' ? value.result : null;
+  const focus = cleanFocus(value.focus);
+  return {
+    id: value.id,
+    startedAt: toFinite(value.startedAt),
+    endedAt: toFinite(value.endedAt) || null,
+    status: 'completed',
+    endReason: shortText(value.endReason || 'imported', 40),
+    result,
+    focus,
+    focusFollowed: focus ? cleanFocusRating(value.focusFollowed) : '',
+    champion: shortText(value.champion || 'Unknown champion', 60),
+    position: shortText(value.position || 'Unknown', 20),
+    gameMode: shortText(value.gameMode || 'Unknown', 30),
+    mapName: shortText(value.mapName || 'Unknown map', 60),
+    lastSeenAt: toFinite(value.lastSeenAt),
+    lastGameTimeSeconds: last.gameTimeSeconds,
+    notes: shortText(value.notes, 900),
+    review: shortText(value.review, 6000),
+    samples
+  };
+}
+
+// Adds backup matches we do not already have (matched by id), newest first.
+function mergeImportedMatches(existing, imported, limit = MAX_SAVED_MATCHES) {
+  const current = Array.isArray(existing) ? existing : [];
+  const known = new Set(current.map((match) => match.id));
+  const added = [];
+  for (const item of Array.isArray(imported) ? imported : []) {
+    const clean = sanitizeImportedMatch(item);
+    if (!clean || known.has(clean.id)) continue;
+    known.add(clean.id);
+    added.push(clean);
+  }
+  const merged = [...current, ...added]
+    .sort((a, b) => toFinite(b.endedAt || b.startedAt) - toFinite(a.endedAt || a.startedAt))
+    .slice(0, limit);
+  const kept = new Set(merged.map((match) => match.id));
+  return {
+    history: merged,
+    added: added.filter((match) => kept.has(match.id)).length,
+    skipped: (Array.isArray(imported) ? imported.length : 0) - added.filter((match) => kept.has(match.id)).length
+  };
+}
+
 function isGameEndEvent(data) {
   const events = data?.events?.Events || data?.Events || [];
   return Array.isArray(events) && events.some((event) => String(event?.EventName || '').toLowerCase() === 'gameend');
@@ -253,6 +323,11 @@ function isNewMatch(activeMatch, state) {
 }
 
 module.exports = {
+  mergeImportedMatches,
+  sanitizeImportedMatch,
+  DEFAULT_HISTORY_LIMIT,
+  HISTORY_LIMITS,
+  normalizeHistoryLimit,
   MAX_FOCUS_LENGTH,
   cleanFocus,
   cleanFocusRating,

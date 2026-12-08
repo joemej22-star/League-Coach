@@ -7,7 +7,13 @@ contextBridge.exposeInMainWorld('coach', {
   getMatchHistory: () => ipcRenderer.invoke('match:get-history'),
   saveMatchNotes: (payload) => ipcRenderer.invoke('match:save-notes', payload),
   saveFocusRating: (payload) => ipcRenderer.invoke('match:save-focus-rating', payload),
+  backupMatches: () => ipcRenderer.invoke('backup:export'),
+  restoreBackup: () => ipcRenderer.invoke('backup:import'),
   exportMatches: () => ipcRenderer.invoke('match:export'),
+  getHistoryLimit: () => ipcRenderer.invoke('history-limit:get'),
+  saveHistoryLimit: (limit) => ipcRenderer.invoke('history-limit:save', limit),
+  getNudgeSettings: () => ipcRenderer.invoke('nudges:get'),
+  saveNudgeSettings: (settings) => ipcRenderer.invoke('nudges:save', settings),
   getAutoReview: () => ipcRenderer.invoke('auto:get'),
   saveAutoReview: (enabled) => ipcRenderer.invoke('auto:save', enabled),
   getReviewModel: () => ipcRenderer.invoke('model:get'),
@@ -23,6 +29,8 @@ contextBridge.exposeInMainWorld('coach', {
   removeKey: () => ipcRenderer.invoke('key:remove'),
   reviewRecentMatches: () => ipcRenderer.invoke('coach:trend'),
   analyzeLastMatch: (payload) => ipcRenderer.invoke('coach:analyze', payload),
+  getAlwaysOnTop: () => ipcRenderer.invoke('window:get-pin'),
+  setAlwaysOnTop: (enabled) => ipcRenderer.invoke('window:set-pin', enabled),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   hide: () => ipcRenderer.invoke('window:close')
 });

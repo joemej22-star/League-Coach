@@ -1,16 +1,19 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, globalShortcut } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, globalShortcut } = require('electron');
 const https = require('node:https');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { isValidGroqApiKey, normalizeModel, normalizeReviewStyle, requestGroqReview, requestTrendReview } = require('./groq-client');
 const { normalizeGameData } = require('./game-data');
-const { getNudges } = require('./nudges');
+const { getNudges, normalizeNudgeSettings } = require('./nudges');
 const { toCsv } = require('./export-csv');
+const { isVisibleOnAny, sanitizeWindowState } = require('./window-state');
 const {
   MAX_SAVED_MATCHES,
+  mergeImportedMatches,
+  normalizeHistoryLimit,
   cleanFocus,
   cleanFocusRating,
   createMatch,
@@ -37,9 +40,12 @@ const ANALYSIS_COOLDOWN_MS = 5000;
 
 let mainWindow;
 let keyFile;
+let windowFile;
+let windowState = sanitizeWindowState();
+let windowSaveTimer = null;
 let matchFile;
 function emptyStore() {
-  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), autoReview: false };
+  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
 }
 
 let matchStore = emptyStore();
@@ -120,7 +126,7 @@ async function loadMatchStore() {
       active.lastSeenAt = Date.now();
       active.recoveredAfterRestart = true;
     }
-    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), autoReview: parsed.autoReview === true };
+    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
   } catch (error) {
     // A missing file is normal on first launch. Anything else (e.g. a damaged
     // file) is kept as .corrupt so the next save cannot silently destroy it.
@@ -147,7 +153,8 @@ async function finishActiveMatch(reason, result = null) {
   const completed = finishMatch(matchStore.active, Date.now(), reason, result);
   if (completed.samples.length) {
     matchStore.history.unshift(completed);
-    matchStore.history = matchStore.history.slice(0, MAX_SAVED_MATCHES);
+    // Lowering the limit never deletes on its own; it applies when a match is saved.
+    matchStore.history = matchStore.history.slice(0, matchStore.historyLimit);
   }
   matchStore.active = null;
   await saveMatchStore();
@@ -203,7 +210,7 @@ async function pollGame() {
     return {
       connected: !ended,
       state: ended ? null : state,
-      nudges: ended ? [] : getNudges(state, matchStore.active?.samples),
+      nudges: ended ? [] : getNudges(state, matchStore.active?.samples, matchStore.nudgeSettings),
       focus: ended ? '' : matchStore.focus,
       review: getLatestReview(),
       pendingReview: false,
@@ -371,15 +378,44 @@ async function autoReviewLatest() {
   }
 }
 
+async function loadWindowState() {
+  try {
+    windowState = sanitizeWindowState(JSON.parse(await fs.readFile(windowFile, 'utf8')));
+  } catch {
+    windowState = sanitizeWindowState();
+  }
+  const workAreas = screen.getAllDisplays().map((display) => display.workArea);
+  if (!isVisibleOnAny(windowState.bounds, workAreas)) windowState.bounds = null;
+}
+
+async function saveWindowState() {
+  try {
+    const temporaryFile = `${windowFile}.tmp`;
+    await fs.writeFile(temporaryFile, JSON.stringify(windowState), { mode: 0o600 });
+    await fs.rename(temporaryFile, windowFile);
+  } catch {
+    // Position memory is a convenience; never let it break the app.
+  }
+}
+
+function rememberWindowBounds() {
+  if (!mainWindow || mainWindow.isMinimized()) return;
+  windowState.bounds = mainWindow.getNormalBounds();
+  clearTimeout(windowSaveTimer);
+  windowSaveTimer = setTimeout(saveWindowState, 500);
+}
+
 function createWindow() {
+  const saved = windowState.bounds;
   mainWindow = new BrowserWindow({
-    width: 420,
-    height: 760,
+    width: saved?.width || 420,
+    height: saved?.height || 760,
+    ...(saved ? { x: saved.x, y: saved.y } : {}),
     minWidth: 360,
     minHeight: 600,
     resizable: true,
     frame: false,
-    alwaysOnTop: true,
+    alwaysOnTop: windowState.alwaysOnTop,
     backgroundColor: '#111318',
     autoHideMenuBar: true,
     webPreferences: {
@@ -396,6 +432,8 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (url !== appPageUrl) event.preventDefault();
   });
+  mainWindow.on('resize', rememberWindowBounds);
+  mainWindow.on('move', rememberWindowBounds);
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -422,7 +460,9 @@ app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
   keyFile = path.join(app.getPath('userData'), 'groq-key.enc');
   matchFile = path.join(app.getPath('userData'), 'match-history.json');
+  windowFile = path.join(app.getPath('userData'), 'window-state.json');
   await loadMatchStore();
+  await loadWindowState();
   createWindow();
 
   globalShortcut.register('Alt+Shift+C', () => {
@@ -439,6 +479,43 @@ ipcMain.handle('game:get-state', () => ipcResult(pollGame));
 ipcMain.handle('match:get-history', () => ipcResult(async () => ({ history: getMatchHistory() })));
 ipcMain.handle('match:save-notes', (_event, payload) => ipcResult(async () => saveMatchNotes(payload?.matchId, payload?.notes)));
 ipcMain.handle('match:save-focus-rating', (_event, payload) => ipcResult(async () => saveFocusRating(payload?.matchId, payload?.rating)));
+const MAX_BACKUP_BYTES = 40 * 1024 * 1024;
+
+ipcMain.handle('backup:export', () => ipcResult(async () => {
+  if (matchStore.history.length === 0) throw new Error('There are no saved matches to back up.');
+  const choice = await dialog.showSaveDialog(mainWindow, {
+    title: 'Back up League Coach data',
+    defaultPath: path.join(app.getPath('documents'), 'league-coach-backup.json'),
+    filters: [{ name: 'JSON', extensions: ['json'] }]
+  });
+  if (choice.canceled || !choice.filePath) return { done: false };
+  const backup = { app: 'league-coach', format: 1, exportedAt: new Date().toISOString(), matches: matchStore.history };
+  await fs.writeFile(choice.filePath, JSON.stringify(backup), 'utf8');
+  return { done: true, count: matchStore.history.length };
+}));
+ipcMain.handle('backup:import', () => ipcResult(async () => {
+  const choice = await dialog.showOpenDialog(mainWindow, {
+    title: 'Restore League Coach backup',
+    properties: ['openFile'],
+    filters: [{ name: 'JSON', extensions: ['json'] }]
+  });
+  if (choice.canceled || !choice.filePaths?.[0]) return { done: false };
+  const stats = await fs.stat(choice.filePaths[0]);
+  if (stats.size > MAX_BACKUP_BYTES) throw new Error('That file is too large to be a League Coach backup.');
+  let parsed;
+  try {
+    parsed = JSON.parse(await fs.readFile(choice.filePaths[0], 'utf8'));
+  } catch {
+    throw new Error('That file is not a valid League Coach backup.');
+  }
+  if (parsed?.app !== 'league-coach' || !Array.isArray(parsed.matches)) {
+    throw new Error('That file is not a League Coach backup.');
+  }
+  const merged = mergeImportedMatches(matchStore.history, parsed.matches);
+  matchStore.history = merged.history;
+  await saveMatchStore();
+  return { done: true, added: merged.added, skipped: merged.skipped };
+}));
 ipcMain.handle('match:export', () => ipcResult(async () => {
   if (matchStore.history.length === 0) throw new Error('There are no saved matches to export.');
   const choice = await dialog.showSaveDialog(mainWindow, {
@@ -449,6 +526,18 @@ ipcMain.handle('match:export', () => ipcResult(async () => {
   if (choice.canceled || !choice.filePath) return { exported: false };
   await fs.writeFile(choice.filePath, `\uFEFF${toCsv(getMatchHistory())}`, 'utf8');
   return { exported: true, count: matchStore.history.length };
+}));
+ipcMain.handle('history-limit:get', () => ipcResult(async () => ({ limit: matchStore.historyLimit })));
+ipcMain.handle('history-limit:save', (_event, limit) => ipcResult(async () => {
+  matchStore.historyLimit = normalizeHistoryLimit(limit);
+  await saveMatchStore();
+  return { limit: matchStore.historyLimit };
+}));
+ipcMain.handle('nudges:get', () => ipcResult(async () => ({ settings: matchStore.nudgeSettings })));
+ipcMain.handle('nudges:save', (_event, settings) => ipcResult(async () => {
+  matchStore.nudgeSettings = normalizeNudgeSettings(settings);
+  await saveMatchStore();
+  return { settings: matchStore.nudgeSettings };
 }));
 ipcMain.handle('auto:get', () => ipcResult(async () => ({ autoReview: matchStore.autoReview })));
 ipcMain.handle('auto:save', (_event, enabled) => ipcResult(async () => {
@@ -497,6 +586,13 @@ ipcMain.handle('key:remove', () => ipcResult(async () => {
 }));
 ipcMain.handle('coach:analyze', (_event, payload) => ipcResult(async () => analyzeLastMatch(payload?.matchId, payload?.notes)));
 ipcMain.handle('coach:trend', () => ipcResult(reviewRecentMatches));
+ipcMain.handle('window:get-pin', () => ipcResult(async () => ({ alwaysOnTop: windowState.alwaysOnTop })));
+ipcMain.handle('window:set-pin', (_event, enabled) => ipcResult(async () => {
+  windowState.alwaysOnTop = enabled === true;
+  mainWindow?.setAlwaysOnTop(windowState.alwaysOnTop);
+  await saveWindowState();
+  return { alwaysOnTop: windowState.alwaysOnTop };
+}));
 ipcMain.handle('window:minimize', () => mainWindow?.minimize());
 ipcMain.handle('window:close', () => mainWindow?.hide());
 

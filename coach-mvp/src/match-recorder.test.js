@@ -3,6 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  mergeImportedMatches,
+  sanitizeImportedMatch,
+  normalizeHistoryLimit,
   cleanFocus,
   cleanFocusRating,
   createMatch,
@@ -246,4 +249,47 @@ test('focus rating is kept only for known values and only when a focus was set',
   recordSample(noFocus, state(), true);
   noFocus.focusFollowed = 'yes';
   assert.equal(summarizeMatch(noFocus).focusFollowed, '');
+});
+
+test('history limit accepts only 10, 25 or 50', () => {
+  assert.equal(normalizeHistoryLimit(25), 25);
+  assert.equal(normalizeHistoryLimit('50'), 50);
+  assert.equal(normalizeHistoryLimit(7), 10);
+  assert.equal(normalizeHistoryLimit(1000), 10);
+  assert.equal(normalizeHistoryLimit(undefined), 10);
+});
+
+const backupMatch = (id, endedAt, extra = {}) => ({
+  id, startedAt: endedAt - 1000, endedAt, champion: 'Ahri', result: 'Win', samples: [{ gameTimeSeconds: 60, gameTime: '1:00', cs: 5 }], ...extra
+});
+
+test('sanitizeImportedMatch rebuilds known fields and rejects unusable data', () => {
+  assert.equal(sanitizeImportedMatch(null), null);
+  assert.equal(sanitizeImportedMatch({ id: 5, samples: [{}] }), null);
+  assert.equal(sanitizeImportedMatch({ id: 'x', samples: [] }), null);
+  assert.equal(sanitizeImportedMatch({ id: 'x', samples: ['bad'] }), null);
+  const clean = sanitizeImportedMatch(backupMatch('x', 5000, {
+    result: 'Hacked', focus: '  a   b ', focusFollowed: 'maybe', notes: 'n'.repeat(5000), review: 'ok', evil: '<script>', __proto__: { polluted: true }
+  }));
+  assert.equal(clean.result, null);
+  assert.equal(clean.focus, 'a b');
+  assert.equal(clean.focusFollowed, '');
+  assert.equal(clean.notes.length, 900);
+  assert.equal(clean.review, 'ok');
+  assert.equal(clean.evil, undefined);
+  assert.equal(clean.samples[0].cs, 5);
+  assert.equal(clean.status, 'completed');
+  assert.equal(summarizeMatch(clean).duration, '1:00');
+});
+
+test('mergeImportedMatches adds only unknown ids, newest first, within the limit', () => {
+  const existing = [backupMatch('b', 2000), backupMatch('a', 1000)];
+  const merged = mergeImportedMatches(existing, [backupMatch('a', 1000), backupMatch('c', 3000), { id: 'bad' }]);
+  assert.deepEqual(merged.history.map((m) => m.id), ['c', 'b', 'a']);
+  assert.equal(merged.added, 1);
+  assert.equal(merged.skipped, 2);
+  const capped = mergeImportedMatches(existing, [backupMatch('c', 3000), backupMatch('d', 4000)], 3);
+  assert.deepEqual(capped.history.map((m) => m.id), ['d', 'c', 'b']);
+  assert.equal(capped.added, 2);
+  assert.deepEqual(mergeImportedMatches(null, null).history, []);
 });

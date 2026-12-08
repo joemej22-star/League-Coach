@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getNudges } = require('./nudges');
+const { getNudges, normalizeNudgeSettings } = require('./nudges');
 
 const base = { gold: 500, position: 'MIDDLE', gameTimeSeconds: 900, csPerMinute: 7 };
 
@@ -35,4 +35,22 @@ test('death-count nudge uses snapshots from the last 4 minutes only', () => {
   assert.deepEqual(getNudges({ ...now, deaths: 3 }, samples), []);
   assert.deepEqual(getNudges(now, []), []);
   assert.deepEqual(getNudges(now), []);
+});
+
+test('settings can switch reminders off and change the gold threshold', () => {
+  const rich = { ...base, gold: 1200, csPerMinute: 3, deaths: 4 };
+  const samples = [{ gameTimeSeconds: 700, deaths: 0 }];
+  assert.deepEqual(getNudges(rich, samples, { gold: true, goldAt: 1000, cs: false, deaths: false }), ['You are holding 1,200 unspent gold.']);
+  assert.deepEqual(getNudges(rich, samples, { gold: false, cs: false, deaths: false }), []);
+  assert.equal(getNudges(rich, samples, { cs: false, deaths: false }).length, 0);
+  assert.equal(getNudges(rich, samples).length, 2);
+});
+
+test('normalizeNudgeSettings clamps and falls back to defaults', () => {
+  assert.deepEqual(normalizeNudgeSettings(), { gold: true, goldAt: 2000, cs: true, deaths: true });
+  assert.equal(normalizeNudgeSettings({ goldAt: 10 }).goldAt, 500);
+  assert.equal(normalizeNudgeSettings({ goldAt: 99999 }).goldAt, 6000);
+  assert.equal(normalizeNudgeSettings({ goldAt: 'abc' }).goldAt, 2000);
+  assert.equal(normalizeNudgeSettings({ gold: false }).gold, false);
+  assert.equal(normalizeNudgeSettings({ gold: 0 }).gold, true);
 });
