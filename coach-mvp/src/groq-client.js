@@ -21,7 +21,7 @@ const REVIEW_INSTRUCTIONS = [
   `Keep the entire review under ${MAX_REVIEW_WORDS} words. Use exactly these headings: Numbers, Limits, Next practice focus.`,
   'If the match result is present, mention it once; do not guess why it was won or lost.',
   'Use the benchmark fields (csAt10, csAt15, deathTimes, visionScore, visionPerMinute, peakUnspentGold, highGoldSnapshots) when present. Gold values are unspent gold at a snapshot; high gold can be a deliberate back timing, so do not call it a mistake. Deaths are only known to fall inside a 30-second window.',
-  'If the summary has a non-empty focus, it is what the player chose to work on in this match. Say whether the recorded numbers show progress, no progress, or not enough evidence on it, without claiming causes.',
+  'If the summary has a non-empty focus, it is what the player chose to work on in this match. Say whether the recorded numbers show progress, no progress, or not enough evidence on it, without claiming causes. If focusFollowed is set, it is the player\'s own rating (yes, partly or no) of whether they followed it; treat it as their report, not a verified fact.',
   'PREVIOUS MATCHES, if supplied, are context only. Mention a pattern only if it clearly shows in the numbers across games; never invent one.',
   'Be specific, direct, and constructive. Avoid generic praise or insults.'
 ].join(' ');
@@ -99,7 +99,29 @@ function getGroqErrorMessage(status, body, retryAfter) {
   return detail || `Groq request failed (HTTP ${status}).`;
 }
 
-async function requestGroqReview(apiKey, summary, notes = '', options = {}) {
+const TREND_INSTRUCTIONS = [
+  'You are a concise League of Legends training reviewer. The matches are over.',
+  'Use only the supplied per-match statistics from the player\'s most recent matches, newest first.',
+  'Only name a pattern that clearly repeats in at least 3 of the matches (for example CS@10, deaths, vision per minute, results). If nothing clearly repeats, say so.',
+  'Do not claim why anything happened, do not give live-match advice, and do not mention enemies or hidden information.',
+  `Keep the entire review under ${MAX_REVIEW_WORDS} words. Use exactly these headings: Patterns, Limits, Next practice focus.`,
+  'Be specific, direct, and constructive. Avoid generic praise or insults.'
+].join(' ');
+
+function buildTrendRequestBody(lines, style = DEFAULT_REVIEW_STYLE, model = GROQ_MODEL) {
+  return {
+    model: normalizeModel(model),
+    messages: [
+      { role: 'system', content: [TREND_INSTRUCTIONS, REVIEW_STYLES[normalizeReviewStyle(style)]].filter(Boolean).join(' ') },
+      { role: 'user', content: `RECENT MATCHES (newest first):\n${JSON.stringify(lines)}` }
+    ],
+    reasoning_effort: 'low',
+    max_completion_tokens: 2000,
+    stream: false
+  };
+}
+
+async function postToGroq(apiKey, requestBody, options = {}) {
   if (!isValidGroqApiKey(apiKey)) {
     throw new Error('Add a valid Groq API key first. It should begin with gsk_.');
   }
@@ -119,7 +141,7 @@ async function requestGroqReview(apiKey, summary, notes = '', options = {}) {
           Authorization: `Bearer ${String(apiKey).trim()}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(buildGroqRequestBody(summary, notes, options.previous, options.style, options.model))
+        body: JSON.stringify(requestBody)
       });
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
@@ -146,6 +168,18 @@ async function requestGroqReview(apiKey, summary, notes = '', options = {}) {
   }
 }
 
+function requestGroqReview(apiKey, summary, notes = '', options = {}) {
+  return postToGroq(
+    apiKey,
+    buildGroqRequestBody(summary, notes, options.previous, options.style, options.model),
+    options
+  );
+}
+
+function requestTrendReview(apiKey, lines, options = {}) {
+  return postToGroq(apiKey, buildTrendRequestBody(lines, options.style, options.model), options);
+}
+
 module.exports = {
   GROQ_API_URL,
   GROQ_MODEL,
@@ -153,10 +187,12 @@ module.exports = {
   GROQ_REQUEST_TIMEOUT_MS,
   REVIEW_STYLES,
   buildGroqRequestBody,
+  buildTrendRequestBody,
   extractGroqResponseText,
   getGroqErrorMessage,
   isValidGroqApiKey,
   normalizeModel,
   normalizeReviewStyle,
-  requestGroqReview
+  requestGroqReview,
+  requestTrendReview
 };

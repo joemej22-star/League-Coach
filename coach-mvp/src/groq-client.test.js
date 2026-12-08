@@ -172,3 +172,27 @@ test('review model can be switched between the supported Groq models only', () =
   assert.equal(buildGroqRequestBody({}).model, GROQ_MODEL);
   assert.equal(normalizeModel(undefined), GROQ_MODEL);
 });
+
+test('trend request uses only compact match lines and the shared settings', () => {
+  const { buildTrendRequestBody, requestTrendReview } = require('./groq-client');
+  const lines = [{ champion: 'Ahri', csAt10: 70 }, { champion: 'Lux', csAt10: 64 }];
+  const body = buildTrendRequestBody(lines, 'blunt', 'openai/gpt-oss-120b');
+  assert.equal(body.model, 'openai/gpt-oss-120b');
+  assert.equal(body.reasoning_effort, 'low');
+  assert.match(body.messages[0].content, /Patterns, Limits, Next practice focus/);
+  assert.match(body.messages[0].content, /Tone: blunt/);
+  assert.match(body.messages[1].content, /"csAt10":64/);
+  assert.equal(typeof requestTrendReview, 'function');
+});
+
+test('requestTrendReview posts to Groq and returns the text', async () => {
+  const { requestTrendReview } = require('./groq-client');
+  let sent;
+  const fetchImpl = async (_url, init) => {
+    sent = JSON.parse(init.body);
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: ' Patterns ok ' } }] }) };
+  };
+  const text = await requestTrendReview('gsk_' + 'a'.repeat(30), [{ champion: 'Ahri' }], { fetchImpl });
+  assert.equal(text, 'Patterns ok');
+  assert.match(sent.messages[1].content, /RECENT MATCHES/);
+});

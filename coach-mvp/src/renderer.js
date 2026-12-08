@@ -11,6 +11,7 @@ let hasApiKey = false;
 let matchPending = false;
 let lastStateReceivedAt = 0;
 let notesSavePromise = Promise.resolve();
+let lastLatestKey = '';
 
 function setConnection(online, message) {
   $('connection').textContent = message;
@@ -23,6 +24,7 @@ function updateControls() {
   $('review-notes').disabled = !selectedMatch || busy;
   $('analyze-button').disabled = !canAnalyze;
   $('export-matches').disabled = busy || matchHistory.length === 0;
+  $('focus-rating').disabled = busy;
   $('delete-match').disabled = busy || !selectedMatch;
   $('delete-history').disabled = busy || matchHistory.length === 0;
   $('match-history').disabled = matchHistory.length === 0;
@@ -35,6 +37,8 @@ function updateControls() {
         : selectedMatch
           ? (selectedMatch.endReason === 'connection_lost_unconfirmed' ? 'SAVED · CAPTURE MAY BE INCOMPLETE' : 'REVIEW AVAILABLE')
           : 'NO COMPLETED MATCH';
+  const completeMatches = matchHistory.filter((match) => match.endReason !== 'connection_lost_unconfirmed').length;
+  $('trend-button').disabled = !(hasApiKey && !busy && !latestState && !matchPending && completeMatches >= 3);
   $('copy-review').hidden = $('review-output').hidden;
   $('use-focus').hidden = $('review-output').hidden || !extractFocus($('review-output').textContent);
   $('api-status').textContent = hasApiKey ? 'GROQ READY' : 'GROQ KEY MISSING';
@@ -163,7 +167,7 @@ function renderProgress(history) {
   $('progress-table').hidden = rows.length === 0;
   $('progress-empty').hidden = rows.length > 0;
   $('progress-note').hidden = rows.length === 0;
-  $('progress-note').textContent = `Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}. Compare trends, not single games.`;
+  $('progress-note').textContent = `Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.`;
 }
 
 function renderMatch(match) {
@@ -172,6 +176,7 @@ function renderMatch(match) {
   if (!selectedMatch) {
     $('match-card').hidden = true;
     $('no-review').hidden = false;
+    $('focus-rating-wrap').hidden = true;
     $('review-notes').value = '';
     $('notes-count').textContent = '0/900';
     $('review-output').hidden = true;
@@ -194,7 +199,11 @@ function renderMatch(match) {
       selectedMatch.deathTimes?.length ? `Deaths seen at ${selectedMatch.deathTimes.join(', ')}` : null
     ].filter(Boolean).join(' · ');
     $('review-stat-note').textContent = `${benchmarks || `${selectedMatch.csGained} CS gained · ${selectedMatch.deathsAdded} deaths recorded`}${captureNote}`;
-    $('review-notes').value = selectedMatch.notes || '';
+    $('focus-rating-wrap').hidden = !selectedMatch.focus;
+    $('focus-rating-label').textContent = selectedMatch.focus ? `You set: “${selectedMatch.focus}” — did you follow it?` : 'Did you follow your focus?';
+    $('focus-rating').value = selectedMatch.focusFollowed || '';
+    // Never overwrite notes the player is typing right now.
+    if (document.activeElement !== $('review-notes')) $('review-notes').value = selectedMatch.notes || '';
     $('notes-count').textContent = `${$('review-notes').value.length}/900`;
     if (selectedMatch.review) showReview(selectedMatch.review);
     else $('review-output').hidden = true;
@@ -250,10 +259,19 @@ async function pollGame() {
         ? 'League connection lost. Waiting up to 60 seconds before saving an incomplete capture.'
         : (result.message || 'Waiting for League…'));
       if (!matchPending && result.review) {
-        await refreshMatchHistory(result.review.id);
-        showNotice(result.review.endReason === 'connection_lost_unconfirmed'
-          ? 'Match data saved, but the capture may be incomplete. Review it with that limitation in mind.'
-          : 'Match saved. You can review this match.');
+        // Only refresh when the newest match or its review actually changed.
+        // Refreshing on every poll reset the selected match and the notes box.
+        const key = `${result.review.id}:${result.review.review ? 'r' : ''}`;
+        if (key !== lastLatestKey) {
+          const isNewMatch = !lastLatestKey.startsWith(`${result.review.id}:`);
+          lastLatestKey = key;
+          await refreshMatchHistory(isNewMatch ? result.review.id : selectedMatchId);
+          showNotice(result.review.review
+            ? 'Review ready.'
+            : result.review.endReason === 'connection_lost_unconfirmed'
+              ? 'Match data saved, but the capture may be incomplete. Review it with that limitation in mind.'
+              : 'Match saved. You can review this match.');
+        }
       } else if (matchPending) {
         showNotice('League disconnected. Waiting to confirm whether the match ended.');
       } else {
@@ -321,6 +339,46 @@ $('focus-input').addEventListener('change', async () => {
   const result = await window.coach.saveFocus($('focus-input').value);
   if (!result.ok) showNotice(result.error || 'Could not save your focus.', true);
   else $('focus-input').value = result.focus;
+});
+
+$('auto-review').addEventListener('change', async () => {
+  const result = await window.coach.saveAutoReview($('auto-review').checked);
+  if (!result.ok) showNotice(result.error || 'Could not save the auto-review setting.', true);
+  $('auto-review').checked = Boolean(result.ok && result.autoReview);
+});
+
+$('trend-button').addEventListener('click', async () => {
+  if (busy) return;
+  busy = true;
+  $('trend-button').textContent = 'REVIEWING…';
+  updateControls();
+  try {
+    const result = await window.coach.reviewRecentMatches();
+    if (!result.ok) throw new Error(result.error || 'Could not review your recent matches.');
+    $('trend-output').textContent = result.review;
+    $('trend-output').hidden = false;
+    $('trend-status').textContent = `Based on your last ${result.matchCount} complete matches. Not saved.`;
+  } catch (error) {
+    showNotice(error.message || 'Could not review your recent matches.', true);
+  } finally {
+    busy = false;
+    $('trend-button').textContent = 'REVIEW MY LAST MATCHES';
+    updateControls();
+  }
+});
+
+$('focus-rating').addEventListener('change', async () => {
+  if (!selectedMatchId) return;
+  const matchId = selectedMatchId;
+  const result = await window.coach.saveFocusRating({ matchId, rating: $('focus-rating').value });
+  if (!result.ok) {
+    showNotice(result.error || 'Could not save your rating.', true);
+    return;
+  }
+  const index = matchHistory.findIndex((match) => match.id === matchId);
+  if (index >= 0) matchHistory[index] = result.match;
+  if (selectedMatch?.id === matchId) selectedMatch = result.match;
+  renderProgress(matchHistory);
 });
 
 $('review-model').addEventListener('change', async () => {
@@ -431,6 +489,8 @@ $('hide').addEventListener('click', () => window.coach.hide());
     if (focusResult.ok) $('focus-input').value = focusResult.focus;
     const styleResult = await window.coach.getReviewStyle();
     if (styleResult.ok) $('review-style').value = styleResult.style;
+    const autoResult = await window.coach.getAutoReview();
+    if (autoResult.ok) $('auto-review').checked = autoResult.autoReview;
     const modelResult = await window.coach.getReviewModel();
     if (modelResult.ok) $('review-model').value = modelResult.model;
   } catch (error) {

@@ -30,12 +30,13 @@ test('toCsv writes a header and one row per match', () => {
     peakUnspentGold: 2100,
     deathTimes: ['9:30', '14:00'],
     focus: 'Ward, then recall',
+    focusFollowed: 'partly',
     endReason: 'game_end_event'
   }]);
   const lines = csv.trim().split('\r\n');
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^Date,Champion,Position,Mode,Result,Duration,KDA,CS,CS@10,CS@15,/);
-  assert.equal(lines[1], '2026-12-08T00:00:00.000Z,Ahri,MIDDLE,CLASSIC,Win,31:05,8/2/9,240,78,,1.2,2100,9:30 14:00,"Ward, then recall",yes');
+  assert.equal(lines[1], '2026-12-08T00:00:00.000Z,Ahri,MIDDLE,CLASSIC,Win,31:05,8/2/9,240,78,,1.2,2100,9:30 14:00,"Ward, then recall",partly,yes');
 });
 
 test('toCsv handles empty history and partial captures', () => {

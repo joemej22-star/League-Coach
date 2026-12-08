@@ -4,12 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   cleanFocus,
+  cleanFocusRating,
   createMatch,
   finishMatch,
   getGameEndResult,
   isGameEndEvent,
   isNewMatch,
   previousMatchLines,
+  recentMatchLines,
   recordSample,
   shouldFinalizeDisconnectedMatch,
   shouldRecordSample,
@@ -222,4 +224,26 @@ test('match stores the focus it started with and the summary exposes it', () => 
   const none = createMatch(state(), 1000);
   recordSample(none, state(), true);
   assert.equal(summarizeMatch(none).focus, '');
+});
+
+test('recentMatchLines skips partial captures and respects the limit', () => {
+  const make = (id, reason) => ({ ...matchWith([[60, 5, 0]]), id, endReason: reason });
+  const history = [make('a', 'game_end_event'), make('b', 'connection_lost_unconfirmed'), make('c', 'game_end_event'), make('d', 'game_end_event')];
+  assert.equal(recentMatchLines(history).length, 3);
+  assert.equal(recentMatchLines(history, 2).length, 2);
+  assert.deepEqual(recentMatchLines(null), []);
+});
+
+test('focus rating is kept only for known values and only when a focus was set', () => {
+  assert.equal(cleanFocusRating('yes'), 'yes');
+  assert.equal(cleanFocusRating('maybe'), '');
+  assert.equal(cleanFocusRating(undefined), '');
+  const withFocus = createMatch(state(), 1000, 'ward more');
+  recordSample(withFocus, state(), true);
+  withFocus.focusFollowed = 'partly';
+  assert.equal(summarizeMatch(withFocus).focusFollowed, 'partly');
+  const noFocus = createMatch(state(), 1000);
+  recordSample(noFocus, state(), true);
+  noFocus.focusFollowed = 'yes';
+  assert.equal(summarizeMatch(noFocus).focusFollowed, '');
 });

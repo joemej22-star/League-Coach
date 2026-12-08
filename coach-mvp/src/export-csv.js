@@ -15,6 +15,7 @@ const COLUMNS = [
   ['Peak unspent gold', (m) => m.peakUnspentGold],
   ['Death times', (m) => (Array.isArray(m.deathTimes) ? m.deathTimes.join(' ') : '')],
   ['Focus', (m) => m.focus],
+  ['Focus followed (self-rated)', (m) => m.focusFollowed],
   ['Complete capture', (m) => (m.endReason === 'connection_lost_unconfirmed' ? 'no' : 'yes')]
 ];
 

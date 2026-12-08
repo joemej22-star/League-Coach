@@ -18,7 +18,7 @@ const match = (overrides) => ({
 test('empty or invalid history gives no rows and null averages', () => {
   const empty = summarizeProgress([]);
   assert.deepEqual(empty.rows, []);
-  assert.deepEqual(empty.averages, { cs10: null, cs15: null, deaths: null, vision: null, record: null });
+  assert.deepEqual(empty.averages, { cs10: null, cs15: null, deaths: null, vision: null, record: null, focus: null });
   assert.deepEqual(summarizeProgress(null).rows, []);
 });
 
@@ -43,4 +43,15 @@ test('missing values stay null instead of becoming 0', () => {
   assert.equal(rows[0].cs10, null);
   assert.equal(rows[0].vision, null);
   assert.equal(rows[0].deaths, null);
+});
+
+test('focus ratings are totalled from complete matches only', () => {
+  const { averages } = summarizeProgress([
+    match({ focusFollowed: 'yes' }),
+    match({ focusFollowed: 'partly' }),
+    match({ focusFollowed: 'no', endReason: 'connection_lost_unconfirmed' }),
+    match({ focusFollowed: '' })
+  ]);
+  assert.equal(averages.focus, '1 yes, 1 partly, 0 no');
+  assert.equal(summarizeProgress([match({})]).averages.focus, null);
 });

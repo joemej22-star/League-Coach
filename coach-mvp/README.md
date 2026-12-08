@@ -1,4 +1,4 @@
-# League Coach MVP v2.2
+# League Coach MVP v2.5
 
 A small Windows desktop prototype that records your own League of Legends stats and generates a retrospective AI review after a match. AI reviews use Groq's API.
 
@@ -21,6 +21,9 @@ A small Windows desktop prototype that records your own League of Legends stats 
 - Keeps up to 10 local match records.
 - Only one copy of the app can run at a time; launching it again brings the existing window forward.
 - Marks matches that already have a saved review with "reviewed" in the saved-matches list.
+- Lets you rate each match where you had set a focus (**Yes / Partly / No**). The Progress panel totals your ratings, and the rating is included in AI reviews (as your own report) and in the CSV export.
+- Has a **Review my last matches** button in the Progress panel: one AI request over the compact numbers of your last 5 complete matches, looking only for patterns that repeat in at least 3 of them. It needs 3+ complete matches, uses your style and model, and the result is shown but not saved.
+- Has an opt-in **Auto-review when a match ends** checkbox (off by default). When a match ends normally (a `GameEnd` event, not a dropped connection), the app requests the review itself using your saved key and notes. It uses your Groq quota and fails silently; the Analyze button still works.
 - Has a **Review style** dropdown (Balanced, Blunt, Supportive) that only changes the tone of the review. The factual rules (no invented causes, no live advice, no insults) are the same in every style.
 - Has an **Export Matches (CSV)** button that saves your stats (not your notes or reviews) to a file you choose. Your own focus line is included; text that looks like a spreadsheet formula is neutralised.
 - Has a **Progress** panel: a table of your saved matches (CS@10, CS@15, deaths, vision per minute, win/loss) with averages and a W/L record. Partial captures are listed but left out of the averages. It is built only from data already saved on your PC; no AI request is made.
@@ -63,12 +66,16 @@ npm test
 npm start
 ```
 
+## Changes in 2.3 and later
+
+- Fixed: while League was not running, the app re-selected your newest match and reset the notes box every 2.5 seconds. It now refreshes only when the newest match or its review changes, and never overwrites notes you are typing.
+
 ## Data and privacy
 
 - Game data is read from Riot's local Game Client API. The app extracts and stores the active player's stats; it does not save the full all-player response.
 - The local game client uses a self-signed HTTPS certificate. Certificate validation is disabled only for the fixed loopback host `127.0.0.1` and fixed game-data endpoint.
 - Up to 10 match records are stored locally in Electron's user-data directory (`match-history.json`). If that file is ever unreadable, it is renamed to `match-history.json.corrupt` instead of being overwritten.
-- Match data, notes and short summaries of up to 3 earlier matches are sent to Groq only when you explicitly request a review after a match.
+- Match data, notes and short summaries of up to 3 earlier matches are sent to Groq only when you request a review after a match, or after a normally ended match if you turned on Auto-review. The **Review my last matches** button sends only short summaries (no notes) of up to 5 complete matches, including your own focus lines.
 - The Groq key is encrypted locally using Electron `safeStorage`.
 - The app does not read game memory, inject code, automate inputs, capture screenshots, hide from screen capture, or ask for Riot account credentials.
 

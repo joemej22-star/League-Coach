@@ -5,19 +5,21 @@ const https = require('node:https');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { isValidGroqApiKey, normalizeModel, normalizeReviewStyle, requestGroqReview } = require('./groq-client');
+const { isValidGroqApiKey, normalizeModel, normalizeReviewStyle, requestGroqReview, requestTrendReview } = require('./groq-client');
 const { normalizeGameData } = require('./game-data');
 const { getNudges } = require('./nudges');
 const { toCsv } = require('./export-csv');
 const {
   MAX_SAVED_MATCHES,
   cleanFocus,
+  cleanFocusRating,
   createMatch,
   finishMatch,
   getGameEndResult,
   isGameEndEvent,
   isNewMatch,
   previousMatchLines,
+  recentMatchLines,
   recordSample,
   shouldFinalizeDisconnectedMatch,
   shouldRecordSample,
@@ -36,7 +38,11 @@ const ANALYSIS_COOLDOWN_MS = 5000;
 let mainWindow;
 let keyFile;
 let matchFile;
-let matchStore = { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel() };
+function emptyStore() {
+  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), autoReview: false };
+}
+
+let matchStore = emptyStore();
 let lastGameSuccessAt = 0;
 let lastGameState = null;
 let endedMatchGameTime = null;
@@ -114,14 +120,14 @@ async function loadMatchStore() {
       active.lastSeenAt = Date.now();
       active.recoveredAfterRestart = true;
     }
-    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel) };
+    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), autoReview: parsed.autoReview === true };
   } catch (error) {
     // A missing file is normal on first launch. Anything else (e.g. a damaged
     // file) is kept as .corrupt so the next save cannot silently destroy it.
     if (error?.code !== 'ENOENT') {
       await fs.rename(matchFile, `${matchFile}.corrupt`).catch(() => {});
     }
-    matchStore = { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel() };
+    matchStore = emptyStore();
   }
 }
 
@@ -193,6 +199,7 @@ async function pollGame() {
     lastGameSuccessAt = Date.now();
     const ended = await updateMatchRecorder(raw, state, lastGameState);
     lastGameState = ended ? null : state;
+    if (ended && matchStore.autoReview) autoReviewLatest();
     return {
       connected: !ended,
       state: ended ? null : state,
@@ -240,6 +247,14 @@ function getMatchHistory() {
 
 function getLatestReview() {
   return getMatchDetails(matchStore.history[0]);
+}
+
+async function saveFocusRating(matchId, rating) {
+  const match = matchStore.history.find((entry) => entry.id === String(matchId || ''));
+  if (!match) throw new Error('That saved match could not be found.');
+  match.focusFollowed = cleanFocusRating(rating);
+  await saveMatchStore();
+  return { match: getMatchDetails(match) };
 }
 
 async function saveMatchNotes(matchId, notes) {
@@ -314,6 +329,48 @@ async function analyzeLastMatch(matchId, notes) {
   }
 }
 
+const MIN_TREND_MATCHES = 3;
+
+async function reviewRecentMatches() {
+  const now = Date.now();
+  if (analysisInProgress) throw new Error('A review is already running.');
+  if (now - lastAnalysisAt < ANALYSIS_COOLDOWN_MS) throw new Error('Please wait a moment before requesting another review.');
+  if (matchStore.active || (lastGameSuccessAt && now - lastGameSuccessAt < MATCH_END_GRACE_MS)) {
+    throw new Error('Wait until League has left the live match before requesting a review.');
+  }
+
+  const lines = recentMatchLines(matchStore.history, 5);
+  if (lines.length < MIN_TREND_MATCHES) {
+    throw new Error(`Save at least ${MIN_TREND_MATCHES} complete matches first (partial captures do not count).`);
+  }
+  const apiKey = await readSavedKey();
+  if (!apiKey) throw new Error('Add your Groq API key first.');
+
+  analysisInProgress = true;
+  lastAnalysisAt = now;
+  try {
+    const review = await requestTrendReview(apiKey, lines, {
+      style: matchStore.reviewStyle,
+      model: matchStore.reviewModel
+    });
+    return { review, matchCount: lines.length };
+  } finally {
+    analysisInProgress = false;
+  }
+}
+
+// Opt-in: review a normally-ended match without a click. Errors are ignored on
+// purpose; the manual Analyze button still works and shows the reason.
+async function autoReviewLatest() {
+  const match = matchStore.history[0];
+  if (!match || match.review || match.endReason !== 'game_end_event') return;
+  try {
+    await analyzeLastMatch(match.id, match.notes || '');
+  } catch {
+    // ignored: no key, rate limit, offline, etc.
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 420,
@@ -381,6 +438,7 @@ app.whenReady().then(async () => {
 ipcMain.handle('game:get-state', () => ipcResult(pollGame));
 ipcMain.handle('match:get-history', () => ipcResult(async () => ({ history: getMatchHistory() })));
 ipcMain.handle('match:save-notes', (_event, payload) => ipcResult(async () => saveMatchNotes(payload?.matchId, payload?.notes)));
+ipcMain.handle('match:save-focus-rating', (_event, payload) => ipcResult(async () => saveFocusRating(payload?.matchId, payload?.rating)));
 ipcMain.handle('match:export', () => ipcResult(async () => {
   if (matchStore.history.length === 0) throw new Error('There are no saved matches to export.');
   const choice = await dialog.showSaveDialog(mainWindow, {
@@ -391,6 +449,12 @@ ipcMain.handle('match:export', () => ipcResult(async () => {
   if (choice.canceled || !choice.filePath) return { exported: false };
   await fs.writeFile(choice.filePath, `\uFEFF${toCsv(getMatchHistory())}`, 'utf8');
   return { exported: true, count: matchStore.history.length };
+}));
+ipcMain.handle('auto:get', () => ipcResult(async () => ({ autoReview: matchStore.autoReview })));
+ipcMain.handle('auto:save', (_event, enabled) => ipcResult(async () => {
+  matchStore.autoReview = enabled === true;
+  await saveMatchStore();
+  return { autoReview: matchStore.autoReview };
 }));
 ipcMain.handle('model:get', () => ipcResult(async () => ({ model: matchStore.reviewModel })));
 ipcMain.handle('model:save', (_event, model) => ipcResult(async () => {
@@ -432,6 +496,7 @@ ipcMain.handle('key:remove', () => ipcResult(async () => {
   return {};
 }));
 ipcMain.handle('coach:analyze', (_event, payload) => ipcResult(async () => analyzeLastMatch(payload?.matchId, payload?.notes)));
+ipcMain.handle('coach:trend', () => ipcResult(reviewRecentMatches));
 ipcMain.handle('window:minimize', () => mainWindow?.minimize());
 ipcMain.handle('window:close', () => mainWindow?.hide());
 

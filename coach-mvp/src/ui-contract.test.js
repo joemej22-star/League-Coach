@@ -52,3 +52,10 @@ test('an unreadable match file is set aside instead of overwritten', () => {
   assert.match(main, /\.corrupt/);
   assert.match(main, /ENOENT/);
 });
+
+test('auto-review is opt-in and only runs for normally ended matches', () => {
+  assert.match(main, /autoReview: false/);
+  assert.match(main, /parsed\.autoReview === true/);
+  assert.match(main, /endReason !== 'game_end_event'/);
+  assert.match(renderer, /lastLatestKey/);
+});

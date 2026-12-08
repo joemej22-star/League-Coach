@@ -80,11 +80,21 @@
           <div><span class="stat-label">FINAL GOLD</span><strong id="review-gold">--</strong></div>
         </div>
         <div id="review-stat-note" class="review-stat-note">--</div>
+        <div id="focus-rating-wrap" hidden>
+          <label id="focus-rating-label" class="field-label" for="focus-rating">Did you follow your focus?</label>
+          <select id="focus-rating">
+            <option value="">Not rated</option>
+            <option value="yes">Yes</option>
+            <option value="partly">Partly</option>
+            <option value="no">No</option>
+          </select>
+        </div>
       </div>
 
       <label class="field-label" for="review-notes">Your notes (optional)</label>
       <textarea id="review-notes" rows="2" maxlength="900" placeholder="What felt difficult? What do you want to improve?" disabled></textarea>
       <div id="notes-count" class="counter">0/900</div>
+      <label class="field-label check-label"><input id="auto-review" type="checkbox"> Auto-review when a match ends (uses your Groq quota)</label>
       <label class="field-label" for="review-model">Review model</label>
       <select id="review-model">
         <option value="openai/gpt-oss-20b">gpt-oss-20b (faster)</option>
@@ -114,6 +124,9 @@
           <tbody id="progress-body"></tbody>
         </table>
         <div id="progress-note" class="hint" hidden></div>
+        <button id="trend-button" type="button" class="secondary trend-button" disabled>REVIEW MY LAST MATCHES</button>
+        <div id="trend-status" class="hint">Needs a Groq key and at least 3 complete matches.</div>
+        <pre id="trend-output" class="review-output" hidden></pre>
       </div>
     </details>
 

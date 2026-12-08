@@ -22,6 +22,7 @@ function summarizeProgress(history) {
     cs15: match.csAt15 ?? null,
     deaths: deathsFromKda(match.last?.kda),
     vision: match.visionPerMinute ?? null,
+    focusFollowed: match.focusFollowed || '',
     partial: match.endReason === 'connection_lost_unconfirmed'
   }));
 
@@ -30,6 +31,12 @@ function summarizeProgress(history) {
   const wins = complete.filter((row) => row.result === 'Win').length;
   const known = complete.filter((row) => row.result).length;
 
+  const rated = complete.filter((row) => ['yes', 'partly', 'no'].includes(row.focusFollowed));
+  const count = (value) => rated.filter((row) => row.focusFollowed === value).length;
+  const focus = rated.length
+    ? `${count('yes')} yes, ${count('partly')} partly, ${count('no')} no`
+    : null;
+
   return {
     rows,
     averages: {
@@ -37,7 +44,8 @@ function summarizeProgress(history) {
       cs15: average(complete.map((row) => row.cs15)),
       deaths: average(complete.map((row) => row.deaths)),
       vision: average(complete.map((row) => row.vision), 2),
-      record: known ? `${wins}W ${known - wins}L` : null
+      record: known ? `${wins}W ${known - wins}L` : null,
+      focus
     }
   };
 }

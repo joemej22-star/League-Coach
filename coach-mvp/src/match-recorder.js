@@ -38,6 +38,12 @@ function makeSample(state) {
 }
 
 const MAX_FOCUS_LENGTH = 120;
+const FOCUS_RATINGS = ['yes', 'partly', 'no'];
+
+// The player's own rating of whether they followed their focus. Anything else is unrated.
+function cleanFocusRating(value) {
+  return FOCUS_RATINGS.includes(value) ? value : '';
+}
 
 function cleanFocus(value) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, MAX_FOCUS_LENGTH);
@@ -171,6 +177,7 @@ function summarizeMatch(match) {
     endReason: match.endReason || null,
     result: match.result || null,
     focus: cleanFocus(match.focus),
+    focusFollowed: cleanFocus(match.focus) ? cleanFocusRating(match.focusFollowed) : '',
     duration: last.gameTime,
     sampleCount: match.samples.length,
     first: compactSample(first),
@@ -210,8 +217,14 @@ function comparisonLine(match) {
     csAt10: summary.csAt10,
     csAt15: summary.csAt15,
     visionPerMinute: summary.visionPerMinute,
-    deathsAdded: summary.deathsAdded
+    deathsAdded: summary.deathsAdded,
+    focus: summary.focus,
+    focusFollowed: summary.focusFollowed
   };
+}
+
+function recentMatchLines(history, limit = 5) {
+  return (Array.isArray(history) ? history : []).map(comparisonLine).filter(Boolean).slice(0, limit);
 }
 
 function previousMatchLines(history, matchId, limit = 3) {
@@ -242,6 +255,7 @@ function isNewMatch(activeMatch, state) {
 module.exports = {
   MAX_FOCUS_LENGTH,
   cleanFocus,
+  cleanFocusRating,
   MAX_SAVED_MATCHES,
   MAX_SAMPLES,
   SAMPLE_INTERVAL_SECONDS,
@@ -252,6 +266,7 @@ module.exports = {
   isGameEndEvent,
   isNewMatch,
   previousMatchLines,
+  recentMatchLines,
   recordSample,
   shouldFinalizeDisconnectedMatch,
   shouldRecordSample,
