@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, shell, globalShortcut } = require('electron');
 const https = require('node:https');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -548,6 +548,12 @@ app.whenReady().then(async () => {
   await loadWindowState();
   createWindow();
 
+  // With automatic sync on, catch up on anything missed while the app was closed.
+  // The outcome is saved as the "last sync" status; failures stay quiet.
+  if (matchStore.autoSync && matchStore.history.length > 0) {
+    setTimeout(() => syncToServer().catch(() => {}), 15000);
+  }
+
   globalShortcut.register('Alt+Shift+C', () => {
     if (!mainWindow) return;
     if (mainWindow.isVisible()) mainWindow.hide();
@@ -644,6 +650,12 @@ ipcMain.handle('sync:auto', (_event, enabled) => ipcResult(async () => {
   matchStore.autoSync = enabled === true;
   await saveMatchStore();
   return { autoSync: matchStore.autoSync };
+}));
+ipcMain.handle('sync:open', () => ipcResult(async () => {
+  const config = await readSyncConfig(); // the address was validated (https or localhost) when saved
+  if (!config) throw new Error('Save your web service address and token first.');
+  await shell.openExternal(config.url);
+  return {};
 }));
 ipcMain.handle('sync:run', () => ipcResult(syncToServer));
 ipcMain.handle('language:get', () => ipcResult(async () => ({ language: matchStore.reviewLanguage })));

@@ -79,3 +79,11 @@ test('recentVsEarlier compares the last 5 complete matches with the rest', () =>
   const result = summarizeProgress([{ champion: 'A', csAt10: 1, last: { kda: '1/1/1' } }]);
   assert.equal(result.trend, '');
 });
+
+test('recentForm lists the latest results newest first', () => {
+  const { recentForm } = require('./progress');
+  const row = (result, partial = false) => ({ result, partial });
+  assert.equal(recentForm([row('Win'), row('Loss'), row('Win', true), row(null), row('Win')]), 'Recent form (newest first): W L W.');
+  assert.equal(recentForm([row('Win')]), '');
+  assert.equal(recentForm(new Array(15).fill(row('Loss'))), 'Recent form (newest first): L L L L L L L L L L.');
+});

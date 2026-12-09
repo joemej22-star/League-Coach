@@ -88,7 +88,8 @@ function createApi(options = {}) {
       return {
         matches: history.map(matchDetails).filter(Boolean),
         settings: await settings(),
-        hasGroqKey: Boolean(groqApiKey)
+        hasGroqKey: Boolean(groqApiKey),
+        lastSyncAt: (await repo.getLastSync()) || null
       };
     }
 
@@ -105,16 +106,26 @@ function createApi(options = {}) {
       return { csv: `\uFEFF${toCsv(summaries)}`, count: summaries.length };
     }
 
+    // Same file format as the desktop app's backup, so it can be restored there.
+    if (method === 'GET' && path === '/api/backup') {
+      const history = await repo.list(SERVER_MAX_MATCHES);
+      return { app: 'league-coach', format: 1, exportedAt: new Date(now()).toISOString(), matches: history };
+    }
+
     if (method === 'POST' && path === '/api/sync') {
       if (!Array.isArray(body.matches) || body.matches.length > MAX_SYNC_MATCHES) {
         throw new HttpError(400, 'Expected a matches array of up to 500 matches.');
       }
       const existing = await repo.list(SERVER_MAX_MATCHES);
       const before = new Map(existing.map((match) => [match.id, JSON.stringify(match)]));
-      const merged = mergeSyncedMatches(existing, body.matches);
+      const removed = new Set(await repo.listDeleted());
+      const incoming = body.matches.filter((match) => !removed.has(match?.id));
+      const merged = mergeSyncedMatches(existing, incoming);
+      merged.skipped += body.matches.length - incoming.length;
       const kept = new Set(merged.history.map((match) => match.id));
       await repo.upsertMany(merged.history.filter((match) => before.get(match.id) !== JSON.stringify(match)));
       await repo.removeMany(existing.filter((match) => !kept.has(match.id)).map((match) => match.id));
+      await repo.setLastSync(now());
       return { added: merged.added, updated: merged.updated, skipped: merged.skipped, total: merged.history.length };
     }
 

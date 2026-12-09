@@ -1,6 +1,6 @@
 {
   "name": "league-coach-mvp",
-  "version": "3.9.0",
+  "version": "4.8.0",
   "private": true,
   "description": "League Coach MVP: desktop recorder plus a MERN web app (MongoDB, Express, React, Node)",
   "scripts": {

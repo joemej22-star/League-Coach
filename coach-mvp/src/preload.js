@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('coach', {
   saveSyncSettings: (payload) => ipcRenderer.invoke('sync:save', payload),
   removeSyncSettings: () => ipcRenderer.invoke('sync:remove'),
   setAutoSync: (enabled) => ipcRenderer.invoke('sync:auto', enabled),
+  openWebApp: () => ipcRenderer.invoke('sync:open'),
   syncNow: () => ipcRenderer.invoke('sync:run'),
   getReviewLanguage: () => ipcRenderer.invoke('language:get'),
   saveReviewLanguage: (language) => ipcRenderer.invoke('language:save', language),

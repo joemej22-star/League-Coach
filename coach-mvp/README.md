@@ -1,4 +1,4 @@
-# League Coach MVP v3.9
+# League Coach MVP v4.8
 
 A small Windows desktop prototype that records your own League of Legends stats and generates a retrospective AI review after a match. AI reviews use Groq's API.
 
@@ -108,4 +108,4 @@ References:
 ## Web service sync (v3.3, optional)
 You can host the web version on Render (MERN stack, see `../server/README.md`) and upload your matches to it.
 Privacy: when you use Sync, your saved matches, notes and reviews are sent to the web service address you enter.
-The address and token are stored encrypted on this PC. Nothing is uploaded unless you press Sync now or enable automatic sync.
+The address and token are stored encrypted on this PC. Nothing is uploaded unless you press Sync now or enable automatic sync (which also syncs about 15 seconds after the app starts).

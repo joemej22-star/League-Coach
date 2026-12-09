@@ -13,6 +13,17 @@ function average(values, digits = 1) {
   return Number((numbers.reduce((sum, value) => sum + value, 0) / numbers.length).toFixed(digits));
 }
 
+const FORM_COUNT = 10;
+
+// Latest results, newest first, e.g. "W W L W". Partial captures and unknown results are skipped.
+function recentForm(rows) {
+  const results = rows
+    .filter((row) => !row.partial && (row.result === 'Win' || row.result === 'Loss'))
+    .slice(0, FORM_COUNT)
+    .map((row) => (row.result === 'Win' ? 'W' : 'L'));
+  return results.length >= 2 ? `Recent form (newest first): ${results.join(' ')}.` : '';
+}
+
 const RECENT_COUNT = 5;
 const MIN_EARLIER = 3;
 
@@ -61,6 +72,7 @@ function summarizeProgress(history) {
   return {
     rows,
     trend: recentVsEarlier(rows),
+    form: recentForm(rows),
     averages: {
       cs10: average(complete.map((row) => row.cs10)),
       cs15: average(complete.map((row) => row.cs15)),
@@ -86,4 +98,4 @@ function filterByChampion(history, champion) {
   return name ? list.filter((match) => match?.champion === name) : list;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { championOptions, filterByChampion, recentVsEarlier, summarizeProgress };
+if (typeof module !== 'undefined' && module.exports) module.exports = { championOptions, filterByChampion, recentForm, recentVsEarlier, summarizeProgress };

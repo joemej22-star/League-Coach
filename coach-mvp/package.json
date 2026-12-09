@@ -1,6 +1,6 @@
 {
   "name": "league-coach-mvp",
-  "version": "3.9.0",
+  "version": "4.8.0",
   "description": "League of Legends player-stat tracker with Groq-powered post-game AI review",
   "main": "src/main.js",
   "private": true,

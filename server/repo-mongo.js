@@ -11,6 +11,7 @@ async function createMongoRepo(uri, dbName = 'league_coach') {
   const db = client.db(dbName);
   const matches = db.collection('matches');
   const settings = db.collection('settings');
+  const deleted = db.collection('deleted');
   await matches.createIndex({ endedAt: -1 });
 
   return {
@@ -28,12 +29,24 @@ async function createMongoRepo(uri, dbName = 'league_coach') {
         }
       })));
     },
+    // Deleted ids are remembered so the next desktop sync does not bring the match back.
     async remove(id) {
       const result = await matches.deleteOne({ _id: id });
+      if (result.deletedCount > 0) await deleted.replaceOne({ _id: id }, { at: Date.now() }, { upsert: true });
       return result.deletedCount > 0;
+    },
+    async listDeleted() {
+      return (await deleted.find({}).toArray()).map((doc) => doc._id);
     },
     async removeMany(ids) {
       if (ids.length > 0) await matches.deleteMany({ _id: { $in: ids } });
+    },
+    async getLastSync() {
+      const doc = await settings.findOne({ _id: 'lastSync' });
+      return doc ? doc.at : null;
+    },
+    async setLastSync(at) {
+      await settings.replaceOne({ _id: 'lastSync' }, { at }, { upsert: true });
     },
     async getSettings() {
       const doc = await settings.findOne({ _id: 'settings' });

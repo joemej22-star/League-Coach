@@ -34,7 +34,9 @@ Tick "Sync automatically" to upload after every saved match.
 
 ## Notes
 - Sync is one way: desktop to web. The web service only fills empty notes, reviews and results.
+- A match you delete on the web stays deleted: later syncs skip it (it remains on your PC).
 - Up to 200 matches are kept; the oldest are dropped.
+- "Download backup (JSON)" on the web app uses the desktop app's backup format; restore it there with the Restore button.
 - Reviews on the web use the server's `GROQ_API_KEY`.
 - Run locally: `npm install && npm run build`, then
   `COACH_TOKEN=some-long-random-token MONGODB_URI=mongodb://localhost:27017 npm start`

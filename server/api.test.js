@@ -61,6 +61,13 @@ test('sync adds matches, skips duplicates and stores them in the repo', async ()
   assert.equal((await s.repo.list()).length, 2);
 });
 
+test('state reports when the desktop last synced', async () => {
+  const s = start({ now: () => 123456 });
+  assert.equal((await s.call('GET', '/api/state')).json.lastSyncAt, null);
+  await s.call('POST', '/api/sync', { matches: [sampleMatch('m1', 1000)] });
+  assert.equal((await s.call('GET', '/api/state')).json.lastSyncAt, 123456);
+});
+
 test('sync fills only empty fields and never overwrites server edits', async () => {
   const s = start();
   await s.call('POST', '/api/sync', { matches: [sampleMatch('m1', 1000)] });
@@ -83,6 +90,15 @@ test('sync keeps at most 200 matches and drops the oldest', async () => {
   assert.equal(ids.length, 200);
   assert.equal(ids.includes('m0'), false);
   assert.equal(ids.includes('m249'), true);
+});
+
+test('a match deleted on the web is not brought back by the next sync', async () => {
+  const s = start();
+  await s.call('POST', '/api/sync', { matches: [sampleMatch('m1', 1000), sampleMatch('m2', 2000)] });
+  await s.call('DELETE', '/api/matches/m1');
+  const again = await s.call('POST', '/api/sync', { matches: [sampleMatch('m1', 1000), sampleMatch('m2', 2000), sampleMatch('m3', 3000)] });
+  assert.deepEqual(again.json, { added: 1, updated: 0, skipped: 2, total: 2 });
+  assert.deepEqual((await s.call('GET', '/api/state')).json.matches.map((m) => m.id), ['m3', 'm2']);
 });
 
 test('sync validates the body', async () => {
@@ -134,6 +150,19 @@ test('export returns a CSV of all matches', async () => {
   assert.equal(out.json.csv.charCodeAt(0), 0xFEFF);
   assert.match(out.json.csv, /Date,Champion/);
   assert.match(out.json.csv, /Zed/);
+});
+
+test('backup uses the desktop backup format and can be merged by the desktop importer', async () => {
+  const { mergeImportedMatches } = require('../coach-mvp/src/match-recorder');
+  const s = start({ now: () => 1000 });
+  await s.call('POST', '/api/sync', { matches: [sampleMatch('m1', 1000, { notes: 'kept' }), sampleMatch('m2', 2000)] });
+  const backup = (await s.call('GET', '/api/backup')).json;
+  assert.equal(backup.app, 'league-coach');
+  assert.equal(backup.format, 1);
+  assert.equal(backup.matches.length, 2);
+  const merged = mergeImportedMatches([], JSON.parse(JSON.stringify(backup.matches)));
+  assert.equal(merged.added, 2);
+  assert.equal(merged.history.find((m) => m.id === 'm1').notes, 'kept');
 });
 
 test('settings are normalized and used by reviews; reviews are saved and rate-limited', async () => {

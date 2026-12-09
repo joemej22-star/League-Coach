@@ -27,8 +27,9 @@ function Login({ onSignIn }) {
   );
 }
 
-function Progress({ progress, champion, onChampion, canTrend, busy, onTrend, trend, onExport }) {
-  const { champions = [], rows = [], averages = {}, trend: compare = '', latestFocus = '' } = progress || {};
+function Progress({ lastSyncAt, progress, champion, onChampion, canTrend, busy, onTrend, trend, onExport, onBackup }) {
+  const [showAll, setShowAll] = useState(false);
+  const { champions = [], rows = [], averages = {}, trend: compare = '', form = '', latestFocus = '' } = progress || {};
   return (
     <section className="review-section">
       <div className="eyebrow">PROGRESS</div>
@@ -37,6 +38,7 @@ function Progress({ progress, champion, onChampion, canTrend, busy, onTrend, tre
         <option value="">All champions</option>
         {champions.map((name) => <option key={name} value={name}>{name}</option>)}
       </select>
+      {lastSyncAt && <div className="hint">{`Last upload from the desktop app: ${new Date(lastSyncAt).toLocaleString()}`}</div>}
       {latestFocus && <div className="hint">{`Latest practice focus from your reviews: ${latestFocus}`}</div>}
       {rows.length === 0 && <div className="hint">No matches yet. Sync them from the desktop app.</div>}
       {rows.length > 0 && (
@@ -44,7 +46,7 @@ function Progress({ progress, champion, onChampion, canTrend, busy, onTrend, tre
           <table className="progress-table">
             <thead><tr><th>Match</th><th>CS@10</th><th>CS@15</th><th>Deaths</th><th>Vis/min</th></tr></thead>
             <tbody>
-              {rows.slice(0, ROWS_SHOWN).map((row, index) => (
+              {(showAll ? rows : rows.slice(0, ROWS_SHOWN)).map((row, index) => (
                 <tr key={index}>
                   <td>{`${row.champion}${row.result ? ` ${row.result[0]}` : ''}${row.partial ? ' (partial)' : ''}`}</td>
                   <td>{dash(row.cs10)}</td><td>{dash(row.cs15)}</td><td>{dash(row.deaths)}</td><td>{dash(row.vision)}</td>
@@ -53,15 +55,35 @@ function Progress({ progress, champion, onChampion, canTrend, busy, onTrend, tre
             </tbody>
           </table>
           <div className="hint">
-            {`Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}.${rows.length > ROWS_SHOWN ? ` Showing the latest ${ROWS_SHOWN} of ${rows.length}; averages use all.` : ''}${compare ? ` ${compare}` : ''}`}
+            {`Average (complete matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}.${rows.length > ROWS_SHOWN ? ` Averages use all ${rows.length}.` : ''}${compare ? ` ${compare}` : ''}${form ? ` ${form}` : ''}`}
           </div>
+          {rows.length > ROWS_SHOWN && (
+            <button type="button" className="text-button" onClick={() => setShowAll(!showAll)}>
+              {showAll ? `SHOW LATEST ${ROWS_SHOWN} ONLY` : `SHOW ALL ${rows.length} MATCHES`}
+            </button>
+          )}
         </>
       )}
       <button type="button" className="secondary trend-button" disabled={!canTrend || busy} onClick={onTrend}>REVIEW MY LAST MATCHES</button>
       {rows.length > 0 && <button type="button" className="text-button" onClick={onExport}>DOWNLOAD ALL MATCHES (CSV)</button>}
+      {rows.length > 0 && <button type="button" className="text-button" onClick={onBackup}>DOWNLOAD BACKUP (JSON)</button>}
       {trend && <pre className="review-output">{trend}</pre>}
     </section>
   );
+}
+
+function CopyButton({ text }) {
+  const [label, setLabel] = useState('COPY REVIEW');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setLabel('COPIED');
+    } catch {
+      setLabel('COPY FAILED');
+    }
+    setTimeout(() => setLabel('COPY REVIEW'), 2000);
+  };
+  return <button type="button" className="text-button" onClick={copy}>{label}</button>;
 }
 
 function MatchSection({ matches, selectedId, onSelect, hasGroqKey, busy, onNotes, onRating, onAnalyze, onDelete }) {
@@ -109,8 +131,12 @@ function MatchSection({ matches, selectedId, onSelect, hasGroqKey, busy, onNotes
         value={notes} disabled={!match || busy}
         onChange={(e) => setNotes(e.target.value)}
         onBlur={() => { if (match && notes !== (match.notes || '')) onNotes(match.id, notes); }} />
-      <button type="button" disabled={!match || busy || !hasGroqKey} onClick={() => onAnalyze(match.id, notes)}>ANALYZE SELECTED MATCH</button>
+      <button type="button" disabled={!match || busy || !hasGroqKey} onClick={() => {
+        if (match.review && !window.confirm('This match already has a saved review. Replace it with a new one?')) return;
+        onAnalyze(match.id, notes);
+      }}>{match?.review ? 'ANALYZE AGAIN' : 'ANALYZE SELECTED MATCH'}</button>
       {match?.review && <pre className="review-output">{match.review}</pre>}
+      {match?.review && <CopyButton text={match.review} />}
       <button type="button" className="text-button" disabled={!match || busy} onClick={() => onDelete(match.id)}>DELETE THIS MATCH</button>
     </section>
   );
@@ -145,6 +171,7 @@ export function App() {
   const [matches, setMatches] = useState([]);
   const [settings, setSettings] = useState({ style: 'balanced', model: 'openai/gpt-oss-20b', language: 'en' });
   const [hasGroqKey, setHasGroqKey] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [progress, setProgress] = useState(null);
   const [champion, setChampion] = useState('');
@@ -192,6 +219,7 @@ export function App() {
       setMatches(state.matches);
       setSettings(state.settings);
       setHasGroqKey(state.hasGroqKey);
+      setLastSyncAt(state.lastSyncAt);
       setSelectedId(state.matches[0]?.id || null);
       clearTimeout(slowTimer);
       setSignedIn(true);
@@ -258,17 +286,26 @@ export function App() {
     }, 'Match deleted.');
   };
 
-  const exportCsv = () => run(async () => {
-    const data = await call('GET', '/api/export');
-    const url = URL.createObjectURL(new Blob([data.csv], { type: 'text/csv;charset=utf-8' }));
+  const download = (content, type, filename) => {
+    const url = URL.createObjectURL(new Blob([content], { type }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'league-coach-matches.csv';
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const exportCsv = () => run(async () => {
+    const data = await call('GET', '/api/export');
+    download(data.csv, 'text/csv;charset=utf-8', 'league-coach-matches.csv');
   }, 'CSV downloaded.');
+
+  const exportBackup = () => run(async () => {
+    const data = await call('GET', '/api/backup');
+    download(JSON.stringify(data), 'application/json', 'league-coach-backup.json');
+  }, 'Backup downloaded. Restore it in the desktop app with the Restore button.');
 
   const changeSettings = (next) => {
     setSettings(next);
@@ -296,8 +333,8 @@ export function App() {
         <div className={`notice${notice.error ? ' error' : ''}`} aria-live="polite" hidden={!notice.text}>{notice.text}</div>
         {signedIn && (
           <div className="stack">
-            <Progress progress={progress} champion={champion} onChampion={changeChampion}
-              canTrend={hasGroqKey && completeCount >= 3} busy={busy} onTrend={trendReview} trend={trend} onExport={exportCsv} />
+            <Progress lastSyncAt={lastSyncAt} progress={progress} champion={champion} onChampion={changeChampion}
+              canTrend={hasGroqKey && completeCount >= 3} busy={busy} onTrend={trendReview} trend={trend} onExport={exportCsv} onBackup={exportBackup} />
             <MatchSection matches={matches} selectedId={selectedId} onSelect={setSelectedId} hasGroqKey={hasGroqKey}
               busy={busy} onNotes={saveNotes} onRating={rate} onAnalyze={analyze} onDelete={remove} />
             <SettingsSection settings={settings} hasGroqKey={hasGroqKey} onChange={changeSettings} />
