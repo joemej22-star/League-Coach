@@ -67,3 +67,15 @@ test('champion options are distinct and sorted, and the filter keeps only that c
   assert.equal(lux.rows.length, 1);
   assert.equal(lux.averages.cs10, 90);
 });
+
+test('recentVsEarlier compares the last 5 complete matches with the rest', () => {
+  const { recentVsEarlier } = require('./progress');
+  const mk = (cs10, deaths, partial = false) => ({ cs10, deaths, vision: 1, partial });
+  const recent = [mk(70, 2), mk(70, 2), mk(70, 2), mk(70, 2), mk(70, 2)];
+  const earlier = [mk(60, 5), mk(60, 5), mk(60, 5)];
+  assert.equal(recentVsEarlier([...recent, ...earlier]), 'Last 5 vs earlier (3): CS@10 70 vs 60 (+10) · deaths 2 vs 5 (-3) · vision/min 1 vs 1 (0).');
+  assert.equal(recentVsEarlier([...recent, ...earlier.slice(0, 2)]), '');
+  assert.equal(recentVsEarlier([...recent, ...earlier.slice(0, 2), mk(1, 1, true)]), '');
+  const result = summarizeProgress([{ champion: 'A', csAt10: 1, last: { kda: '1/1/1' } }]);
+  assert.equal(result.trend, '');
+});

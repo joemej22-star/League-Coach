@@ -9,7 +9,7 @@ const { isValidGroqApiKey, normalizeModel, normalizeReviewLanguage, normalizeRev
 const { inspectRaw, normalizeGameData } = require('./game-data');
 const { getNudges, normalizeNudgeSettings } = require('./nudges');
 const { toCsv } = require('./export-csv');
-const { describeSyncResult, normalizeServerUrl } = require('./sync-config');
+const { describeLastSync, describeSyncResult, normalizeLastSync, normalizeServerUrl } = require('./sync-config');
 const { isVisibleOnAny, sanitizeWindowState } = require('./window-state');
 const {
   MAX_SAVED_MATCHES,
@@ -48,7 +48,7 @@ let windowState = sanitizeWindowState();
 let windowSaveTimer = null;
 let matchFile;
 function emptyStore() {
-  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), reviewLanguage: 'en', autoSync: false, autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
+  return { history: [], active: null, focus: '', reviewStyle: 'balanced', reviewModel: normalizeModel(), reviewLanguage: 'en', autoSync: false, lastSync: null, autoReview: false, nudgeSettings: normalizeNudgeSettings(), historyLimit: normalizeHistoryLimit() };
 }
 
 let matchStore = emptyStore();
@@ -129,7 +129,7 @@ async function loadMatchStore() {
       active.lastSeenAt = Date.now();
       active.recoveredAfterRestart = true;
     }
-    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), reviewLanguage: normalizeReviewLanguage(parsed.reviewLanguage), autoSync: parsed.autoSync === true, autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
+    matchStore = { history, active, focus: cleanFocus(parsed.focus), reviewStyle: normalizeReviewStyle(parsed.reviewStyle), reviewModel: normalizeModel(parsed.reviewModel), reviewLanguage: normalizeReviewLanguage(parsed.reviewLanguage), autoSync: parsed.autoSync === true, lastSync: normalizeLastSync(parsed.lastSync), autoReview: parsed.autoReview === true, nudgeSettings: normalizeNudgeSettings(parsed.nudgeSettings), historyLimit: normalizeHistoryLimit(parsed.historyLimit) };
   } catch (error) {
     // A missing file is normal on first launch. Anything else (e.g. a damaged
     // file) is kept as .corrupt so the next save cannot silently destroy it.
@@ -367,7 +367,23 @@ async function saveSyncConfig(url, token) {
   return cleanUrl;
 }
 
+// Remembers the outcome so a failed automatic sync is not silent.
 async function syncToServer() {
+  try {
+    const result = await runSync();
+    matchStore.lastSync = { at: Date.now(), ok: true, message: result.message };
+    await saveMatchStore();
+    return result;
+  } catch (error) {
+    if (!/already running|Save your web service|no saved matches/.test(error.message)) {
+      matchStore.lastSync = { at: Date.now(), ok: false, message: String(error.message).slice(0, 200) };
+      await saveMatchStore().catch(() => {});
+    }
+    throw error;
+  }
+}
+
+async function runSync() {
   if (syncInProgress) throw new Error('A sync is already running.');
   const config = await readSyncConfig();
   if (!config) throw new Error('Save your web service address and token first.');
@@ -614,7 +630,7 @@ ipcMain.handle('auto:save', (_event, enabled) => ipcResult(async () => {
 }));
 ipcMain.handle('sync:get', () => ipcResult(async () => {
   const config = await readSyncConfig();
-  return { configured: Boolean(config), url: config?.url || '', autoSync: matchStore.autoSync };
+  return { configured: Boolean(config), url: config?.url || '', autoSync: matchStore.autoSync, lastSync: describeLastSync(matchStore.lastSync) };
 }));
 ipcMain.handle('sync:save', (_event, payload) => ipcResult(async () => ({ url: await saveSyncConfig(payload?.url, payload?.token) })));
 ipcMain.handle('sync:remove', () => ipcResult(async () => {

@@ -175,7 +175,7 @@ function renderProgress(allHistory) {
   for (const name of names) select.appendChild(new Option(name, name));
   select.value = names.includes(chosen) ? chosen : '';
   const history = filterByChampion(allHistory, select.value);
-  const { rows, averages } = summarizeProgress(history);
+  const { rows, averages, trend } = summarizeProgress(history);
   const dash = (value) => (value === null || value === undefined ? '–' : String(value));
   const body = $('progress-body');
   body.replaceChildren();
@@ -193,7 +193,7 @@ function renderProgress(allHistory) {
   $('progress-table').hidden = rows.length === 0;
   $('progress-empty').hidden = rows.length > 0;
   $('progress-note').hidden = rows.length === 0;
-  $('progress-note').textContent = `Average (complete${$('progress-champion').value ? ` ${$('progress-champion').value}` : ''} matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.${rows.length > PROGRESS_ROWS_SHOWN ? ` Showing the latest ${PROGRESS_ROWS_SHOWN} of ${rows.length}; averages use all ${rows.length}.` : ''}`;
+  $('progress-note').textContent = `Average (complete${$('progress-champion').value ? ` ${$('progress-champion').value}` : ''} matches): CS@10 ${dash(averages.cs10)} · CS@15 ${dash(averages.cs15)} · deaths ${dash(averages.deaths)} · vision/min ${dash(averages.vision)}${averages.record ? ` · ${averages.record}` : ''}${averages.focus ? ` · focus followed: ${averages.focus}` : ''}. Compare trends, not single games.${rows.length > PROGRESS_ROWS_SHOWN ? ` Showing the latest ${PROGRESS_ROWS_SHOWN} of ${rows.length}; averages use all ${rows.length}.` : ''}${trend ? ` ${trend}` : ''}`;
 }
 
 function renderMatch(match) {
@@ -410,6 +410,7 @@ function showSyncSettings(settings) {
   $('sync-now').disabled = !settings.configured;
   $('auto-sync').disabled = !settings.configured;
   $('auto-sync').checked = Boolean(settings.configured && settings.autoSync);
+  if (settings.configured && settings.lastSync) $('sync-status').textContent = settings.lastSync;
 }
 
 async function refreshSyncSettings() {

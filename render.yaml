@@ -1,23 +1,17 @@
-# Render Blueprint for the League Coach web service.
-# Push this folder (the one containing render.yaml) as the repository root.
 services:
   - type: web
     name: league-coach
     runtime: node
-    plan: starter            # a persistent disk needs a paid instance
-    buildCommand: npm install
+    plan: free
+    buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: DATA_DIR
-        value: /var/data
-      - key: COACH_TOKEN     # your access token, 16+ characters; you enter it in the dashboard
+      - key: MONGODB_URI
         sync: false
-      - key: GROQ_API_KEY    # optional; without it AI reviews are off
+      - key: COACH_TOKEN
         sync: false
-    disk:
-      name: coach-data
-      mountPath: /var/data
-      sizeGB: 1
+      - key: GROQ_API_KEY
+        sync: false

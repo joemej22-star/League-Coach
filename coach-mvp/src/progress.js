@@ -13,6 +13,27 @@ function average(values, digits = 1) {
   return Number((numbers.reduce((sum, value) => sum + value, 0) / numbers.length).toFixed(digits));
 }
 
+const RECENT_COUNT = 5;
+const MIN_EARLIER = 3;
+
+// "Last 5 vs earlier" line. Rows are newest first; partial captures are ignored.
+// Lower is better for deaths, higher for CS and vision, shown as plain differences.
+function recentVsEarlier(rows) {
+  const complete = rows.filter((row) => !row.partial);
+  if (complete.length < RECENT_COUNT + MIN_EARLIER) return '';
+  const recent = complete.slice(0, RECENT_COUNT);
+  const earlier = complete.slice(RECENT_COUNT);
+  const parts = [];
+  for (const [label, key, digits] of [['CS@10', 'cs10', 1], ['deaths', 'deaths', 1], ['vision/min', 'vision', 2]]) {
+    const now = average(recent.map((row) => row[key]), digits);
+    const before = average(earlier.map((row) => row[key]), digits);
+    if (now === null || before === null) continue;
+    const diff = Number((now - before).toFixed(digits));
+    parts.push(`${label} ${now} vs ${before} (${diff > 0 ? '+' : ''}${diff})`);
+  }
+  return parts.length ? `Last ${RECENT_COUNT} vs earlier (${earlier.length}): ${parts.join(' · ')}.` : '';
+}
+
 function summarizeProgress(history) {
   const matches = Array.isArray(history) ? history : [];
   const rows = matches.map((match) => ({
@@ -39,6 +60,7 @@ function summarizeProgress(history) {
 
   return {
     rows,
+    trend: recentVsEarlier(rows),
     averages: {
       cs10: average(complete.map((row) => row.cs10)),
       cs15: average(complete.map((row) => row.cs15)),
@@ -64,4 +86,4 @@ function filterByChampion(history, champion) {
   return name ? list.filter((match) => match?.champion === name) : list;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { championOptions, filterByChampion, summarizeProgress };
+if (typeof module !== 'undefined' && module.exports) module.exports = { championOptions, filterByChampion, recentVsEarlier, summarizeProgress };

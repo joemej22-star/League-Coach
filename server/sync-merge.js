@@ -47,4 +47,4 @@ function mergeSyncedMatches(existing, incoming, limit = SERVER_MAX_MATCHES) {
   return { history: history.slice(0, limit), added, updated, skipped };
 }
 
-module.exports = { SERVER_MAX_MATCHES, mergeSyncedMatches };
+module.exports = { SERVER_MAX_MATCHES, matchTime: time, mergeSyncedMatches };

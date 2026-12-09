@@ -1,13 +1,21 @@
 {
   "name": "league-coach-mvp",
-  "version": "3.3.0",
+  "version": "3.9.0",
   "private": true,
-  "description": "League Coach web service (runs on Render). The Electron desktop app is in coach-mvp/.",
+  "description": "League Coach MVP: desktop recorder plus a MERN web app (MongoDB, Express, React, Node)",
   "scripts": {
-    "start": "node server/server.js",
+    "build": "vite build --config web/vite.config.js",
+    "start": "node server/index.js",
+    "dev:web": "vite --config web/vite.config.js",
     "test": "node --test \"server/**/*.test.js\" \"coach-mvp/src/**/*.test.js\""
   },
-  "engines": {
-    "node": ">=22.12.0"
+  "engines": { "node": ">=22.12.0" },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "vite": "^6.0.0"
   }
 }
